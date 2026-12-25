@@ -2,6 +2,8 @@
 
 This is the proposed implementation baseline. [Requirements](REQUIREMENTS.md) governs product scope, and [API contract](API_CONTRACT.md) tracks the external wire specification.
 
+The [root architecture](../ARCHITECTURE.md) covers system boundaries and the unattended deployment and verification requirements for the public submission.
+
 ## Deployable components
 
 | Component | Responsibility |

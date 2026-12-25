@@ -8,10 +8,20 @@
 - Wrote the shared instructions for future coding-agent sessions. Application work awaits the user's next phase instruction.
 - Verified the nine-file inventory, internal links and anchors, all 20 original engineering rules, and test-matrix coverage for all 20 project requirement IDs.
 
+### Official submission addendum
+
+- Incorporated the public GitHub cutoff, live URL and unattended deployment obligations, January 31, 2027 minimum availability date, submission description, AI technical interview and competition integrity requirements. The original brief and initial context commit are preserved.
+- Added the root `README.md`, substantive `ARCHITECTURE.md`, placeholder-only `.env.example`, `.gitignore` and the [Developer guide](DEVELOPER_GUIDE.md). The initial guide identifies planned operations and the source references to add as code lands.
+- Added deployment and maintenance verification to the [phase plan](IMPLEMENTATION_PLAN.md) and [test matrix](TEST_MATRIX.md), including no-visitor startup, restart and redeploy recovery, idle socket behavior, provider quota and cost limits, public secret checks and genuine submission evidence.
+- Updated the shared agent instructions so subsequent phases explain and document implementation decisions, algorithms, transactions, concurrency and security and keep the developer guide current.
+- Verified the required files, internal links, coverage of all 22 addendum requirements, unchanged original brief and prior test rows, and the three-line template and environment ignore behavior.
+
 ## Pending
 
 - Incorporate the authoritative API contract and rubric when provided.
 - Begin Phase 1 after the next development-phase instruction. Dependency installation, application behavior and end-to-end compatibility have yet to be verified.
+- Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the eligible public GitHub repository and publicly accessible live URL when authorized. Validate unattended operation and observe availability through the evaluation period.
+- Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 
 ## Source-dependent blockers
 
@@ -20,6 +30,9 @@
 | Exact HTTP and WebSocket operation and payload definitions | Authoritative API specification and canonical examples |
 | Per-criterion test and point mapping, mandatory/good-to-have/bonus split | Official rubric and feature classification |
 | Definitive simulator, prediction and engagement policy | Additional competition, prediction, chat and extended-feature rules where prescribed |
+| Verified repository eligibility and evaluation-period coverage | Actual public GitHub repository creation timestamp and hosting term, and the organizer's time zone if the cutoff comparison depends on it |
+| Verified competition compliance and required disclosures | Official AI-assistance and project-ownership policy, and genuine project evidence |
+| Verified deployment operation and uptime | Actual hosting target and budget, deployed URL and recorded observations |
 
 Independent implementation work may be planned from the current brief in later authorized phases. See [Implementation plan](IMPLEMENTATION_PLAN.md).
 
@@ -35,3 +48,6 @@ Independent implementation work may be planned from the current brief in later a
 | High | Native packages and runner, credentials or database differences undermine reproducibility. | Lock package patches, verify Compose and CI builds, and exercise migrations and live configured dependencies. |
 | High | Mobile browsers differ in push installation, offline caching and microphone support. | Verify supported platforms on real devices where needed, expose capability and permission states, and distinguish cached data from live. |
 | High | Deployment behavior differs under connection spikes, restart or data recovery. | Measure load and lag, validate readiness and graceful shutdown, and test data retention and restoration for the deployment target. |
+| Highest | Hosting sleeps, drops idle sockets, or depends on visitor traffic or the developer workstation. | Qualify the hosting plan, verify idle socket behavior and recovery from an externally hosted deployment with zero visitors, and monitor through January 31, 2027 at minimum. |
+| High | Provider quotas or cost limits undermine unattended AI delivery. | Review available capacity, set task and spend limits, measure token and request usage, and test safe degradation without disturbing scores. |
+| High | Public release is ineligible, exposes credentials or claims unverified behavior. | Use authentic GitHub metadata, review history and artifacts for secrets, and reconcile submitted statements with the release evidence and ownership rules. |

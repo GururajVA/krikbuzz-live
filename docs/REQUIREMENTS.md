@@ -2,7 +2,7 @@
 
 ## Source of truth
 
-The [original supplied brief](#original-problem-statement) is the only project specification available in this phase. The identifiers below support traceability in the [test matrix](TEST_MATRIX.md). They carry no point values.
+The [original supplied brief](#original-problem-statement) and [official submission addendum](#official-submission-requirements) govern the project together. The identifiers below support traceability in the [test matrix](TEST_MATRIX.md). They carry no point values.
 
 ## Confirmed product scope
 
@@ -36,7 +36,44 @@ Treat R01–R10 and R14 as the first delivery priority, pending the official cla
 | E05 | Verification and workflow | Test alongside each feature. Preserve existing behavior and assertions, verify claims, and use incremental Git commits. Prioritize mandatory scope. |
 | E06 | Deployment and reproducibility | Use pnpm workspaces, Docker and Docker Compose, and GitHub Actions. Select compatible stable versions and document the choices. |
 
-The evaluation target is **100 core points plus 30 bonus points**. The brief supplies the totals. Criterion weights, pass thresholds beyond sub-second updates, classification, evaluator fixtures and submission format are open. Use the [test matrix](TEST_MATRIX.md) as a provisional evidence map and attach exact criterion identifiers once the rubric is available.
+The evaluation target is **100 core points plus 30 bonus points**. The brief supplies the totals. Criterion weights, pass thresholds beyond sub-second updates, feature classification and evaluator fixtures are open. The submission requirements below apply alongside the product evaluation. Use the [test matrix](TEST_MATRIX.md) as a provisional evidence map and attach exact criterion identifiers once the rubric is available.
+
+## Official submission requirements
+
+| ID | Requirement |
+| --- | --- |
+| S01 | The GitHub repository must be public and created after December 21, 2026, at 12 AM. |
+| S02 | The application must have a publicly accessible live URL. |
+| S03 | The deployed application must function independently without manual intervention from the developer. |
+| S04 | The deployment must remain operational until at least January 31, 2027. |
+| S05 | The repository must contain `README.md` and `ARCHITECTURE.md` at the repository root. |
+| S06 | The submission requires a project description consisting of three lines and no more than 600 characters. The lines explain what the application does, how it was built and what would be improved next, in that order. |
+| S07 | An AI technical interview will be conducted based on the submitted project description. |
+| S08 | The candidate must genuinely understand the implementation and comply with the competition's rules regarding AI-assisted development and project ownership. |
+
+## Additional engineering constraints
+
+| ID | Constraint |
+| --- | --- |
+| O01 | Design the project for unattended operation throughout the evaluation period. |
+| O02 | Avoid deployment platforms that suspend the simulator or terminate persistent WebSocket connections due to inactivity. |
+| O03 | Ensure automatic recovery after process crashes and infrastructure restarts. |
+| O04 | Ensure database persistence across deployments. |
+| O05 | Ensure the simulator automatically resumes without requiring a user to visit the website. |
+| O06 | Account for AI provider quotas, rate limits and operational costs. |
+| O07 | Never depend on the developer's personal computer remaining powered on. |
+| O08 | Never expose credentials in the public GitHub repository. |
+| O09 | Do not backdate commits or manipulate repository creation dates. |
+| O10 | Do not fabricate development history, ownership claims or test results. |
+
+## Documentation and developer understanding
+
+| ID | Requirement |
+| --- | --- |
+| M01 | Maintain `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, `GEMINI.md`, `.env.example` and `.gitignore` at the repository root. Additional documentation may remain inside `docs/`. |
+| M02 | Keep substantive architecture documentation in root `ARCHITECTURE.md`, covering the system design and operational behavior directly. |
+| M03 | Keep [Developer guide](DEVELOPER_GUIDE.md) synchronized with the actual implementation. Cover module responsibilities, important functions and their purposes, request and event flows, critical algorithms, design decisions, common failure scenarios, debugging instructions, technical trade-offs and relevant source-code references. |
+| M04 | Throughout implementation, explain significant technical decisions, complex algorithms, database transactions, concurrency handling and security mechanisms. Integrate the addendum into subsequent phases and preserve existing implementation. |
 
 ## Open questions and provisional assumptions
 
@@ -51,6 +88,9 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 | A07 | AI models, budget, question scope and required response format | Plan a server-side Gemini/Groq provider choice, with match-scoped committed evidence and abstention when evidence is insufficient. Confirm provider credentials and the live verification budget during AI integration. |
 | A08 | Push triggers, offline depth, voice scope and supported browsers | Plan opt-in Web Push, a timestamped cached public scorecard and voice-assisted match Q&A with a text path. Confirm the required triggers, retention and browser/device matrix before implementation. |
 | A09 | Guest access, account lifecycle and deployment target | Plan public score viewing and protected user writes, pending the contract. Use Compose for the reproducible environment and GitHub Actions for verification. A deployment target and delivery workflow remain open. |
+| A10 | Competition time zone for the repository cutoff and evaluation end date | Preserve the stated local date and time and retain GitHub's actual creation timestamp with its offset. Confirm the organizer's time zone if the timestamp is close enough to the cutoff for the offset to affect eligibility. Allow hosting margin to cover all of January 31, 2027 while the offset is open. |
+| A11 | Full rules on AI-assisted development, disclosures and project ownership | Verify the organizer's policy before attesting to compliance. Preserve real development history and evidence. The candidate will use the implementation guide and actual code to prepare for the description-based interview. |
+| A12 | Hosting plan, evaluation-period budget and public release environment | Compare always-running hosted options against process restart behavior, no-traffic WebSocket behavior, durable storage, logs and quota/cost limits. Provider selection and deployment verification remain pending. |
 
 ## Original problem statement
 
