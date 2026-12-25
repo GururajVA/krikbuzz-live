@@ -2,11 +2,32 @@
 
 ## Current status
 
-The repository contains planning documentation. The modules and operations below describe the intended design. Module names are responsibilities, and operation labels describe behavior. Implementation paths, function names, commands and test results will be added as they exist.
+The foundation contains a Next.js match-centre shell, an Express API, PostgreSQL fixture data through Prisma, Redis connections, and a standalone BullMQ worker for foundation probes. The application still awaits scheduled simulation, innings and scoring, WebSocket replay, predictions, chat and AI. The later sections describe those planned paths. [Progress](PROGRESS.md) records executed verification.
 
-The planned entry points live under `apps/web` and `apps/api`, pure types and rules under `packages/shared`, and tooling defaults under `packages/config`. Integration, browser and load evidence live under `tests`. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
+The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
 ## Modules and important operations
+
+### Foundation source
+
+| Module | Responsibility and entry points |
+| --- | --- |
+| HTTP startup and shutdown | The server validates environment, opens process-scoped dependencies and installs signal handlers. On shutdown it stops admitting ready traffic, closes HTTP and then disconnects PostgreSQL and Redis. The worker closes its BullMQ worker and then its Redis client. The shared shutdown handler gives cleanup a 20-second deadline. [API entry point](../apps/api/src/server.ts), [worker entry point](../apps/api/src/worker.ts), [shutdown handler](../apps/api/src/platform/shutdown.ts). |
+| HTTP routes and errors | `createApp` adds allowlisted CORS, a 32 KB JSON limit and server-generated request IDs. It serves liveness and readiness. JSON, URI, not-found and unexpected errors use the central error mapper. Logs correlate requests by ID, method, route template, timing and outcome. [Express app](../apps/api/src/app.ts), [error handler](../apps/api/src/http/errors.ts), [logger](../apps/api/src/platform/logger.ts). |
+| Infrastructure clients | `createDatabase` creates a Prisma client with the PostgreSQL adapter. `createRedisConnection` distinguishes API, producer and worker retry settings. `createReadinessCheck` combines independent PostgreSQL and Redis checks. [Database client](../apps/api/src/platform/database.ts), [Redis client](../apps/api/src/platform/redis.ts), [readiness checks](../apps/api/src/platform/readiness.ts). |
+| Fixture and migration | Prisma config and schema resolve the migration and seed. `seedDemoFixture` locks the match and creates the roster once in one transaction. The declared demo ID stays stable; the seed leaves previously stored cycles, rosters and event counters intact. [Data model](DATA_MODEL.md#implemented-foundation), [Prisma configuration](../apps/api/prisma.config.ts), [fixture seed](../apps/api/prisma/demo-fixture.ts). |
+| BullMQ foundation | `createFoundationQueue` and `createFoundationWorker` share the `foundation` queue name and configured prefix. The standalone worker accepts `health-probe` jobs with a UUID correlation ID and returns that ID with an `ok` status. The integration producer submits a probe. Match scheduling and durable domain-job recovery are planned separately. [Queue](../apps/api/src/platform/queue.ts), [integration suite](../tests/integration/foundation.test.ts). |
+| Web shell and API bridge | The mobile match centre shows an empty scorecard and loading, reachable and unavailable API states. The browser calls a same-origin server route, which reads server-only `API_ORIGIN`, calls the API liveness endpoint with a three-second timeout, validates the response shape and avoids caching. [Match centre](../apps/web/app/page.tsx), [status component](../apps/web/app/match-service-status.tsx), [health bridge](../apps/web/app/api/health/route.ts). |
+
+### Local startup and service checks
+
+For the host workflow, configure an ignored root `.env` using the local values in [.env.example](../.env.example) and start PostgreSQL and Redis using the configured addresses. With the workspace dependencies installed, run `pnpm db:generate`, `pnpm db:deploy`, `pnpm db:seed` and then `pnpm dev`. Start the standalone worker in a separate process with `pnpm worker:dev`. The local Compose stack handles the data services and one-shot migration and seed before starting the application containers. [Workspace commands](../package.json), [Compose stack](../infrastructure/compose.yaml).
+
+In Compose the API, worker and web containers start directly with Node. Compose init forwards `SIGTERM` to each process. When checking shutdown, inspect the API and worker logs for the start and completion messages and confirm both containers exit with code 0. [Container entry points](../infrastructure/Dockerfile).
+
+The API defaults to loopback port 4000 and logs at `info`. Production configuration requires PostgreSQL and Redis URLs and a `JWT_SECRET` of at least 32 characters. Production CORS starts with an empty allowlist and takes explicit HTTPS origins. Set `API_ORIGIN` for the web runtime, and give producers and workers the same `QUEUE_PREFIX`. The default queue prefix is `krikbuzz` and worker concurrency is 2, configurable from 1 to 64. Supply production secrets through the hosting environment. JWT authentication behavior remains a later phase. [Environment validation](../apps/api/src/platform/env.ts).
+
+### Planned domain modules
 
 | Module | Responsibility | Planned operations |
 | --- | --- | --- |
@@ -19,6 +40,14 @@ The planned entry points live under `apps/web` and `apps/api`, pure types and ru
 | Client extensions | Offer required push, offline scorecard and voice flows within browser capabilities. | Manage opt-in push subscriptions, display timestamped public cached scorecards and pass voice input through the supported match Q&A flow. |
 
 ## Request and event flows
+
+### Foundation liveness, readiness and queue probe
+
+- `GET /api/health` returns HTTP 200 with `{"status":"ok"}` to show the API process responds. It runs independently of dependency health. The web status checks this route through its bridge and labels the result as API reachability.
+- `GET /api/readiness` calls a PostgreSQL `SELECT 1` and Redis `PING` in parallel. Overlapping requests share the current checks, and each dependency receives a two-second response deadline. If both checks succeed, return HTTP 200 with both dependency states. A failed or timed-out check returns 503 and identifies the unavailable dependency. Shutdown returns 503 while the listener remains available. This checks dependency access. Consult migration and seed status separately.
+- The BullMQ producer enables two attempts, exponential backoff beginning at 500 ms, and bounded retention by age and count. API and producer Redis connections use a 2-second command timeout and one retry per request. Worker connections permit ongoing retry while Redis reconnects. The probe validates its payload and completes through Redis. It leaves match state untouched.
+
+The remaining flows describe planned domain behavior.
 
 ### Fixture to scorecard
 
@@ -60,6 +89,18 @@ For interview preparation, explain why the application uses a primary replay hea
 
 ## Failure scenarios and debugging
 
+### Foundation diagnostics
+
+| Symptom | Diagnostic sequence |
+| --- | --- |
+| API or worker fails at startup | Inspect the service log for the rejected environment key names. Check the local `.env` location or the injected production settings. For an API bind failure, inspect the reported error code and configured host and port. |
+| Health is 200 and readiness is 503 | Read the `dependencies` fields on the API readiness response. Verify the named service addresses and availability. If readiness succeeds but fixture reads fail, inspect migration status, the database target and seed logs. In Compose, check `docker compose -f infrastructure/compose.yaml logs db-init api` to distinguish initialization from API startup. |
+| Web says API unavailable | Check the API liveness route directly, then the web response to `/api/health`. Verify `API_ORIGIN` is a reachable HTTP or HTTPS origin for the web process. Use the status card's retry action after correcting reachability. |
+| A BullMQ probe stays queued | Compare producer and worker Redis target, queue name and prefix. Check the worker's ready/error/failed messages and use the probe job ID to trace it. An unsupported job name or invalid UUID payload fails in the processor. |
+| Seed fails or unexpectedly changes fixture scope | Check that generation and migration target the configured PostgreSQL service. Inspect the `demo` row, cycle ordinal, existing roster snapshots and the event counter. A normal reseed preserves initialized state. Use the isolated [seed integration test](../apps/api/test/seed.integration.test.ts) to reproduce concurrent seed attempts. |
+
+### Planned domain diagnostics
+
 Use fixture, event cursor, prediction window or job identifiers to correlate evidence without recording secrets or private content. The steps below describe what to inspect once the corresponding diagnostics exist.
 
 | Symptom | Diagnostic sequence |
@@ -74,6 +115,8 @@ Use fixture, event cursor, prediction window or job identifiers to correlate evi
 ## Source and verification references
 
 Use the [implementation plan](IMPLEMENTATION_PLAN.md) to identify when each module lands and the [test matrix](TEST_MATRIX.md) to find its required evidence. The [progress log](PROGRESS.md) records completed work and verified outcomes.
+
+The foundation has [Supertest route checks](../tests/unit/health.test.ts), [environment validation checks](../tests/unit/environment.test.ts), [PostgreSQL and Redis integration checks](../tests/integration/foundation.test.ts), [seed integration checks](../apps/api/test/seed.integration.test.ts) and [Playwright shell checks](../tests/e2e/foundation.spec.ts). The integration suite uses dedicated `TEST_DATABASE_URL` and `TEST_REDIS_URL` targets. Apply migrations to the designated test database before running the integration suite. Use the actual run results in progress when describing verification.
 
 After each phase, add a repository-relative link to the real entry point or module, the important function or symbol, its relevant test and any applicable diagnostic command. Explain the transaction or invariant it enforces, how failures are handled and the trade-off behind significant changes. Update references when the code moves.
 

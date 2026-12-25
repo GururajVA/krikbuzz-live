@@ -1,0 +1,57 @@
+name: Foundation checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://krikbuzz:krikbuzz_local_only@127.0.0.1:5432/krikbuzz
+      REDIS_URL: redis://127.0.0.1:6379
+      TEST_DATABASE_URL: postgresql://krikbuzz:krikbuzz_local_only@127.0.0.1:5432/krikbuzz
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+      NEXT_TELEMETRY_DISABLED: '1'
+    services:
+      postgres:
+        image: postgres:17.12-bookworm
+        env:
+          POSTGRES_DB: krikbuzz
+          POSTGRES_USER: krikbuzz
+          POSTGRES_PASSWORD: krikbuzz_local_only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U krikbuzz -d krikbuzz"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+      redis:
+        image: redis:8.12.2-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:deploy
+      - run: pnpm db:seed
+      - run: pnpm db:seed
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test:unit
+      - run: pnpm test:integration
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - run: docker compose -f infrastructure/compose.yaml config --quiet

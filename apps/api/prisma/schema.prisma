@@ -1,0 +1,96 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TeamSide {
+  HOME
+  AWAY
+
+  @@map("team_side")
+}
+
+model Match {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  publicId         String       @unique @map("public_id")
+  currentEventSeq  BigInt       @default(0) @map("current_event_seq")
+  lastCycleOrdinal BigInt       @default(0) @map("last_cycle_ordinal")
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  cycles           MatchCycle[]
+
+  @@map("matches")
+}
+
+model MatchCycle {
+  id               String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  matchId          String      @map("match_id") @db.Uuid
+  ordinal          BigInt
+  rulesVersion     String      @map("rules_version")
+  generatorVersion String      @map("generator_version")
+  seed             BigInt
+  startedAt        DateTime    @default(now()) @map("started_at") @db.Timestamptz(6)
+  endedAt          DateTime?   @map("ended_at") @db.Timestamptz(6)
+  match            Match       @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  teams            CycleTeam[]
+
+  @@unique([matchId, ordinal])
+  @@unique([matchId, id])
+  @@map("match_cycles")
+}
+
+model Team {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  displayName String      @map("display_name")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  cycles      CycleTeam[]
+
+  @@map("teams")
+}
+
+model Player {
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  displayName String        @map("display_name")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  cycles      CyclePlayer[]
+
+  @@map("players")
+}
+
+model CycleTeam {
+  cycleId     String        @map("cycle_id") @db.Uuid
+  side        TeamSide
+  teamId      String        @map("team_id") @db.Uuid
+  displayName String        @map("display_name")
+  cycle       MatchCycle    @relation(fields: [cycleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  team        Team          @relation(fields: [teamId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  players     CyclePlayer[]
+
+  @@id([cycleId, side])
+  @@unique([cycleId, teamId])
+  @@index([teamId])
+  @@map("cycle_teams")
+}
+
+model CyclePlayer {
+  cycleId      String    @map("cycle_id") @db.Uuid
+  playerId     String    @map("player_id") @db.Uuid
+  side         TeamSide
+  displayName  String    @map("display_name")
+  battingOrder Int       @map("batting_order") @db.SmallInt
+  bowlingOrder Int?      @map("bowling_order") @db.SmallInt
+  team         CycleTeam @relation(fields: [cycleId, side], references: [cycleId, side], onDelete: Restrict, onUpdate: Restrict)
+  player       Player    @relation(fields: [playerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([cycleId, playerId])
+  @@unique([cycleId, side, battingOrder])
+  @@unique([cycleId, side, bowlingOrder])
+  @@index([playerId])
+  @@map("cycle_players")
+}

@@ -1,6 +1,16 @@
 # PostgreSQL data model
 
-This is the proposed implementation schema for the [architecture](../ARCHITECTURE.md). Cricket rules and prediction scoring are provisional. The [API contract](API_CONTRACT.md) governs public names, IDs, field types, status codes and payloads when supplied. Column and enum names here are internal.
+This document records the implemented foundation and the target schema for the [architecture](../ARCHITECTURE.md). Cricket rules and prediction scoring are provisional. The [API contract](API_CONTRACT.md) governs public names, IDs, field types, status codes and payloads when supplied. Column and enum names here are internal.
+
+## Implemented foundation
+
+The [Prisma schema](../apps/api/prisma/schema.prisma) and [initial migration](../apps/api/prisma/migrations/20261225000000_foundation/migration.sql) define `matches`, `match_cycles`, `teams`, `players`, `cycle_teams` and `cycle_players`. The SQL migration applies the database checks and indexes, including one unfinished cycle per match, nonnegative match counters, positive roster orders and restrictive foreign keys. Scoped keys bind roster members to their cycle's home or away side. Roster display names are snapshots separate from catalog names.
+
+[Prisma configuration](../apps/api/prisma.config.ts) loads the repository-root `.env` when present. Client generation can run without database credentials. `pnpm db:deploy` applies pending migrations to the configured database, and `pnpm db:seed` explicitly initializes the fixture after the schema and generated client are available. The API and seed both construct the runtime client using the PostgreSQL driver adapter. [Database client](../apps/api/src/platform/database.ts), [seed entry point](../apps/api/prisma/seed.ts).
+
+[`seedDemoFixture`](../apps/api/prisma/demo-fixture.ts) inserts `demo` if needed and locks its parent match row in the same transaction. If cycle or event counters indicate progress, or the match already owns a cycle, it preserves those records and their identities. First initialization creates cycle ordinal 1, two fictional teams with 11 players and five bowling-order slots each, and advances `last_cycle_ordinal` to 1. The rule version, generator version and seed are persisted for the later simulator. `current_event_seq` stays zero. The same transaction commits the fixture, roster snapshots and ordinal together, so competing seed processes can neither duplicate the fixture nor leave a partial roster.
+
+The remaining diagrams and tables describe the target model. Scheduling fields, cycle results, innings, deliveries, match events, score projections, outbox, predictions and engagement are later work. The starter cycle represents persisted fixture data. The future simulator initializes its durable score lifecycle under the match lock before the first ball. Use the dedicated seed integration test for initial roster and retry assertions and consult progress for executed results. [Seed integration test](../apps/api/test/seed.integration.test.ts), [Progress](PROGRESS.md).
 
 ## Identity, time and scope
 

@@ -1,0 +1,237 @@
+@import 'tailwindcss';
+
+:root {
+  --page: #f3f3ed;
+  --ink: #211c36;
+  --board: #241f42;
+  --chalk: #fcf9ef;
+  --amber: #ffc46d;
+  --fog: #d9d6e6;
+}
+
+body {
+  background-color: var(--page);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.site-shell {
+  min-height: 100dvh;
+}
+
+.site-header {
+  display: flex;
+  align-items: center;
+  max-width: 64rem;
+  margin-inline: auto;
+  min-height: 4.5rem;
+  padding-inline: 1.25rem;
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.15rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding-bottom: 0.65rem;
+  border-radius: 0.7rem;
+  background-color: var(--ink);
+}
+
+.brand-mark span {
+  width: 0.15rem;
+  height: 0.72rem;
+  border-radius: 1px;
+  background-color: var(--amber);
+}
+
+.brand-mark span:nth-child(2) {
+  height: 0.9rem;
+}
+
+.match-board {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.55rem;
+  color: var(--chalk);
+  background: var(--board);
+  box-shadow: 0 1.25rem 3rem -2rem #241f4299;
+}
+
+.match-label {
+  margin-bottom: 1.1rem;
+  color: var(--amber);
+  font-size: 0.8rem;
+  font-weight: 650;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.match-title {
+  max-width: 9ch;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(3.5rem, 11vw, 7.25rem);
+  font-weight: 400;
+  letter-spacing: -0.07em;
+  line-height: 0.88;
+  text-wrap: balance;
+}
+
+.match-description {
+  max-width: 23rem;
+  margin-top: 1.5rem;
+  color: var(--fog);
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.field-mark {
+  position: absolute;
+  right: -11rem;
+  top: -5rem;
+  z-index: -1;
+  display: grid;
+  width: 28rem;
+  aspect-ratio: 1.08;
+  place-items: center;
+  opacity: 0.55;
+  transform: rotate(-28deg);
+}
+
+.field-boundary {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ffc46d30;
+  border-radius: 50%;
+  background-image: repeating-linear-gradient(
+    90deg,
+    #ffffff05 0,
+    #ffffff05 2rem,
+    transparent 2rem,
+    transparent 4rem
+  );
+}
+
+.field-boundary::before {
+  position: absolute;
+  inset: 18%;
+  border: 1px dashed #ffc46d5c;
+  border-radius: 47%;
+  content: '';
+}
+
+.field-pitch {
+  position: relative;
+  width: 13%;
+  height: 43%;
+  border: 1px solid #ffc46d88;
+  border-radius: 0.15rem;
+  background: #ffc46d22;
+}
+
+.field-pitch::before,
+.field-pitch::after {
+  position: absolute;
+  inset-inline: -25%;
+  height: 0.4rem;
+  border-block: 1px solid #ffc46d88;
+  content: '';
+}
+
+.field-pitch::before {
+  top: 14%;
+}
+
+.field-pitch::after {
+  bottom: 14%;
+}
+
+.service-card {
+  display: flex;
+  width: 100%;
+  max-width: 25rem;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.95rem 1rem;
+  border: 1px solid #ffffff29;
+  border-radius: 0.9rem;
+  background-color: #17132be6;
+}
+
+.service-label {
+  color: var(--fog);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.service-status {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 1.5rem;
+  margin-top: 0.2rem;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.status-light {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: 0 0 auto;
+  background-color: var(--amber);
+  border-radius: 50%;
+}
+
+.status-light[data-state='available'] {
+  background-color: #a6e0b5;
+}
+
+.status-light[data-state='unavailable'] {
+  background-color: #ffaeb5;
+}
+
+.recheck-button {
+  min-height: 2.75rem;
+  padding-inline: 0.85rem;
+  border: 1px solid #ffc46d77;
+  border-radius: 0.65rem;
+  color: var(--amber);
+  font-size: 0.85rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.recheck-button:hover:not(:disabled) {
+  background-color: #ffc46d1a;
+}
+
+.recheck-button:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 3px;
+}
+
+.recheck-button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+@media (min-width: 40rem) {
+  .site-header {
+    min-height: 5rem;
+    padding-inline: 2rem;
+  }
+
+  .field-mark {
+    right: -5rem;
+    top: -6rem;
+    width: min(39rem, 63vw);
+    opacity: 0.95;
+  }
+}

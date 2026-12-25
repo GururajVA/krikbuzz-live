@@ -1,0 +1,102 @@
+import { z } from 'zod';
+
+function hasProtocol(value: string, protocols: readonly string[]): boolean {
+  try {
+    const url = new URL(value);
+    return url.hostname.length > 0 && protocols.includes(url.protocol);
+  } catch {
+    return false;
+  }
+}
+
+function allowedOrigin(value: string, production: boolean): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.origin === value &&
+      (url.protocol === 'https:' || (!production && url.protocol === 'http:'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+const positiveInteger = (minimum: number, maximum: number, fallback: number) =>
+  z
+    .string()
+    .regex(/^\d+$/)
+    .transform(Number)
+    .pipe(z.number().int().min(minimum).max(maximum))
+    .default(fallback);
+
+const nodeEnvironment = z.enum(['development', 'test', 'production']).default('production');
+const redisUrl = z.string().refine((value) => hasProtocol(value, ['redis:', 'rediss:']));
+const logLevel = z
+  .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+  .default('info');
+
+const apiSchema = z
+  .object({
+    NODE_ENV: nodeEnvironment,
+    HOST: z.string().trim().min(1).default('127.0.0.1'),
+    PORT: positiveInteger(1, 65_535, 4000),
+    DATABASE_URL: z.string().refine((value) => hasProtocol(value, ['postgres:', 'postgresql:'])),
+    REDIS_URL: redisUrl,
+    JWT_SECRET: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.string().min(32).optional(),
+    ),
+    CORS_ORIGINS: z
+      .string()
+      .optional()
+      .transform((value) =>
+        value
+          ?.split(',')
+          .map((origin) => origin.trim())
+          .filter(Boolean),
+      ),
+    LOG_LEVEL: logLevel,
+  })
+  .superRefine((env, context) => {
+    const production = env.NODE_ENV === 'production';
+    if (production && !env.JWT_SECRET) {
+      context.addIssue({ code: 'custom', path: ['JWT_SECRET'], message: 'Required in production' });
+    }
+    if (env.CORS_ORIGINS?.some((origin) => !allowedOrigin(origin, production))) {
+      context.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: 'Invalid origin' });
+    }
+  })
+  .transform((env) => ({
+    ...env,
+    CORS_ORIGINS:
+      env.CORS_ORIGINS ??
+      (env.NODE_ENV === 'production' ? [] : ['http://localhost:3000', 'http://127.0.0.1:3000']),
+  }));
+
+const workerSchema = z.object({
+  NODE_ENV: nodeEnvironment,
+  REDIS_URL: redisUrl,
+  LOG_LEVEL: logLevel,
+  QUEUE_PREFIX: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+    .default('krikbuzz'),
+  WORKER_CONCURRENCY: positiveInteger(1, 64, 2),
+});
+
+function parseEnvironment<T>(schema: z.ZodType<T>, input: NodeJS.ProcessEnv): T {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    const keys = [...new Set(result.error.issues.map((issue) => issue.path.join('.')))];
+    throw new Error(`Invalid or missing environment variables: ${keys.join(', ')}`);
+  }
+  return result.data;
+}
+
+export function readEnvironment(input: NodeJS.ProcessEnv = process.env) {
+  return parseEnvironment(apiSchema, input);
+}
+
+export function readWorkerEnvironment(input: NodeJS.ProcessEnv = process.env) {
+  return parseEnvironment(workerSchema, input);
+}

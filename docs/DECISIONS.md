@@ -18,6 +18,9 @@ The table records proposed architecture choices under the original brief and off
 | D12 | Derive per-cycle leaderboards from finalized settlements and cache by cycle revision. | Fully rebuildable standings and a small coordination record cost an aggregate query per new revision. A measured hot query can justify a transactional projection before large-scale launch. |
 | D13 | Use separate public score, approved-chat and auxiliary notification streams. | Moderation and AI cannot create score gaps or consume the score row lock. Secondary streams need their own scoped ordering or cache refresh semantics. |
 | D14 | Measure every client-ball pair from committed fact to complete socket receipt. Treat 100,000 fans as a sizing and load-validation case. | Conservative commit bracketing makes the 50-client target testable without misreporting commit or UI delay. Higher capacity depends on measured resource budgets and failure behavior. |
+| D15 | Keep exact HTTP liveness separate from bounded dependency readiness. Route the web health check through an explicitly configured same-origin bridge. | The required response stays stable during a dependency outage, while operational probes can withhold traffic. The browser reads no server configuration. The bridge verifies the upstream response and reports failures honestly. |
+| D16 | Seed just the fixture aggregate, current cycle and roster via the transactional match lock. | Repeat or concurrent provisioning never replaces match history or creates duplicate rosters. Score streams, innings progress and game jobs remain separate from provisioning. |
+| D17 | Start the long-running application containers directly with Node and enable Compose init. | Compose delivers `SIGTERM` to the Node service. This lets the API drain HTTP and close PostgreSQL and Redis, and lets the worker finish active jobs and disconnect. The migration and seed service runs once and exits. |
 
 ## Decisions awaiting source or measurements
 

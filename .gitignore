@@ -11,6 +11,7 @@ out/
 dist/
 *.tsbuildinfo
 next-env.d.ts
+/apps/api/src/generated/
 
 # Local verification output
 coverage/

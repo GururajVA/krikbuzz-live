@@ -24,10 +24,31 @@
 - Added the confirmed every-pair 50-client sub-second test and a 100,000-client planning model. Added a phase-by-phase dependency, acceptance and command matrix. Any actual capacity and timing claim awaits implementation and measured runs.
 - Verified the 26-file layout, 109 local links and anchors, structural syntax of eight Mermaid blocks, and traceability for 50 requirement IDs. Checked the original brief, submission rows and API inventory against the preceding commit, and independently checked the cricket example and sizing arithmetic. Diagram rendering was unavailable because the tool-only parser dependency could not be fetched.
 
+## Phase 3 complete — Project Foundation
+
+- Initialized the pnpm workspace and frozen lockfile. Implemented the Next.js and Tailwind shell, Express API, shared health schema, strict TypeScript, ESLint, Prettier, and GitHub Actions verification. The shell reflects real API reachability and an empty scorecard.
+- Implemented exact HTTP 200 `{"status":"ok"}` at `GET /api/health` and separate checked readiness at `GET /api/readiness`. Added validated server environment, structured logging, centralized errors, allowlisted CORS, and signal-based graceful shutdown.
+- Added Prisma configuration and the initial six-table PostgreSQL migration, Redis connection roles, a separate BullMQ worker, and a local multi-target Docker/Compose stack. The Redis-only worker needs neither the database URL nor the signing secret.
+- Added the transactional `demo` seed with one cycle, two fictional teams, 22 roster players and zero score events. Seed reruns preserve existing IDs and state. Detailed persistence and module references are in [Data model](DATA_MODEL.md) and [Developer guide](DEVELOPER_GUIDE.md).
+
+### Foundation verification
+
+| Check | Result |
+| --- | --- |
+| Dependency installation and production build | Initial install and frozen-lockfile reinstall passed. `pnpm build` compiled the API, shared package and production Next.js shell. |
+| Source checks | `pnpm format:check`, `pnpm lint`, `pnpm typecheck` and `git diff --check` passed. Validated 149 repository links and anchors. |
+| PostgreSQL migration and seed | Prisma schema validation and migration status passed. Deployed to fresh PostgreSQL 18.4 databases. Ran `pnpm db:seed` twice and confirmed `demo`, one cycle, two teams and 22 roster players. |
+| Unit and API contracts | Eight Vitest and Supertest tests passed, including the exact liveness bytes, readiness independence, CORS and error responses. |
+| Live integration | Three tests passed with a freshly migrated PostgreSQL database and Redis 8.12.2. They cover concurrent seed retries, dependency readiness and a real BullMQ queue-to-worker round trip. The initial cold run timed out under concurrent compilation. Bounded startup and seed budgets were corrected before rerunning the same assertions. |
+| Browser | Two Playwright mobile Chromium tests passed against the built web and API, covering real reachability and recovery after an induced network failure. |
+| Docker Compose | `docker compose up --build -d --wait` built all four application targets and booted the six-service stack in an isolated project. PostgreSQL 17.12 migrated from an empty volume and reseeding preserved the match, cycle and roster IDs. The API and web health bridge returned exactly HTTP 200 `{"status":"ok"}`, and the separately running worker completed a real BullMQ probe. |
+| Dependency recovery and shutdown | Stopping Redis produced HTTP 503 readiness while liveness stayed HTTP 200. Readiness recovered after Redis restarted. With direct Node entry points, the API and worker received Docker's `SIGTERM`, logged completed cleanup and exited with code 0. |
+
 ## Pending
 
-- Incorporate the authoritative API contract and rubric when provided.
-- Begin Phase 1 after the next development-phase instruction. Dependency installation, application behavior and end-to-end compatibility have yet to be verified.
+- Incorporate the remaining authoritative API contract and rubric when provided. The liveness contract is confirmed and implemented.
+- The GitHub Actions workflow is configured. Its first hosted run is pending repository setup.
+- Continue only after the next development-phase instruction. The foundation includes fixture data and infrastructure. Match simulation, score streaming and fan features are future work.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the eligible public GitHub repository and publicly accessible live URL when authorized. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 

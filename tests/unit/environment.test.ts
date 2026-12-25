@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { readEnvironment } from '../../apps/api/src/platform/env.js';
+
+const connections = {
+  DATABASE_URL: 'postgresql://user:do-not-print@localhost/krikbuzz',
+  REDIS_URL: 'redis://localhost:6379',
+};
+
+describe('server environment', () => {
+  it('defaults the bind address to loopback and permits local development origins', () => {
+    const env = readEnvironment({ ...connections, NODE_ENV: 'development', PORT: '4040' });
+    expect(env.HOST).toBe('127.0.0.1');
+    expect(env.PORT).toBe(4040);
+    expect(env.CORS_ORIGINS).toContain('http://localhost:3000');
+  });
+
+  it('requires a production secret and rejects insecure or wildcard origins', () => {
+    expect(() => readEnvironment(connections)).toThrow('JWT_SECRET');
+    const production = { ...connections, JWT_SECRET: 'test-only-secret-that-is-long-enough' };
+    expect(() => readEnvironment({ ...production, CORS_ORIGINS: '*' })).toThrow('CORS_ORIGINS');
+    expect(() => readEnvironment({ ...production, CORS_ORIGINS: 'http://localhost:3000' })).toThrow(
+      'CORS_ORIGINS',
+    );
+    expect(readEnvironment(production).CORS_ORIGINS).toEqual([]);
+  });
+
+  it('reports invalid field names without their configured values', () => {
+    const invalid = { ...connections, DATABASE_URL: 'https://user:do-not-print@localhost/db' };
+    expect(() => readEnvironment({ ...invalid, NODE_ENV: 'test' })).toThrow(
+      /^Invalid or missing environment variables: DATABASE_URL$/,
+    );
+  });
+});

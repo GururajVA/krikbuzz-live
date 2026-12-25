@@ -2,7 +2,16 @@
 
 ## Status
 
-Awaiting the authoritative contract. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and the transports and requires exact contract preservation. It supplies no route definitions, request or response payloads, WebSocket envelope, authentication transport, status codes or sample exchanges.
+The foundation health operation below is specified and implemented. The remaining authoritative contract is pending. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and transports and requires exact contract preservation.
+
+## Foundation health operations
+
+| Operation | Response |
+| --- | --- |
+| `GET /api/health` | HTTP 200 with exactly `{"status":"ok"}`. It checks HTTP process liveness and makes no dependency calls. |
+| `GET /api/readiness` | Separate operational check. HTTP 200 with `status: "ready"` when both PostgreSQL and Redis respond. HTTP 503 with `status: "not_ready"` if either is unavailable or during shutdown. Dependency check results are limited to `ok` or `unavailable`. |
+
+The Next.js shell uses a same-origin health bridge. It validates the upstream liveness response against the shared Zod schema and returns HTTP 503 if that upstream is unavailable or invalid. Its API origin is configured only on the server.
 
 This inventory defines what to locate in the source specification. Capability names are descriptions of user operations. The source will determine which operations are exposed and how they are transported.
 

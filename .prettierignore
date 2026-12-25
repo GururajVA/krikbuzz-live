@@ -1,0 +1,12 @@
+**/node_modules/
+**/.pnpm-store/
+**/dist/
+**/.next/
+**/next-env.d.ts
+apps/api/src/generated/
+pnpm-lock.yaml
+coverage/
+docs/
+*.md
+work/
+outputs/
