@@ -21,7 +21,7 @@ The current workspace shares the health schema and demo ID through [shared code]
 
 ### Local startup and service checks
 
-For the host workflow, configure an ignored root `.env` using the local values in [.env.example](../.env.example) and start PostgreSQL and Redis using the configured addresses. With the workspace dependencies installed, run `pnpm db:generate`, `pnpm db:deploy`, `pnpm db:seed` and then `pnpm dev`. Start the standalone worker in a separate process with `pnpm worker:dev`. The local Compose stack handles the data services and one-shot migration and seed before starting the application containers. [Workspace commands](../package.json), [Compose stack](../infrastructure/compose.yaml).
+For the host workflow, configure an ignored root `.env` using the local values in [.env.example](../.env.example) and start PostgreSQL and Redis using the configured addresses. With the workspace dependencies installed, run `pnpm db:deploy`, `pnpm db:seed` and then `pnpm dev`. The seed command generates the Prisma client before opening the database connection. Start the standalone worker in a separate process with `pnpm worker:dev`. The local Compose stack handles the data services and one-shot migration and seed before starting the application containers. [Workspace commands](../package.json), [Compose stack](../infrastructure/compose.yaml).
 
 In Compose the API, worker and web containers start directly with Node. Compose init forwards `SIGTERM` to each process. When checking shutdown, inspect the API and worker logs for the start and completion messages and confirm both containers exit with code 0. [Container entry points](../infrastructure/Dockerfile).
 
