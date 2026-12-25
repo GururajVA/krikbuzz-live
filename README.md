@@ -19,10 +19,16 @@ docker compose -f infrastructure/compose.yaml ps --all
 
 The one-shot `db-init` service applies migrations and seeds `demo` before the API and worker start. Open [the match centre](http://127.0.0.1:3000). The API returns HTTP 200 with `{"status":"ok"}` at [liveness](http://127.0.0.1:4000/api/health). [Readiness](http://127.0.0.1:4000/api/readiness) checks PostgreSQL and Redis and returns 503 if either is unavailable. Host bindings default to loopback. For initialization errors, use `docker compose -f infrastructure/compose.yaml logs db-init`. Stop with `docker compose -f infrastructure/compose.yaml down`, which keeps the development data volumes.
 
-For hot reload on the host, use Node.js 24 and pnpm 10.14.0. Copy `.env.example` to `.env` using `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell, then run:
+If another PostgreSQL instance uses host port `5432`, add `KRIKBUZZ_POSTGRES_PORT=15432` to the root `.env` and use `--env-file .env` when running Compose. Set the same port in `DATABASE_URL` for host development. With the images already built, resume startup with the existing containers and volumes.
 
 ```sh
-docker compose -f infrastructure/compose.yaml up -d --wait postgres redis
+docker compose --env-file .env -f infrastructure/compose.yaml up -d --no-build --wait
+```
+
+For hot reload on the host, use Node.js 24 and pnpm 10.14.0. If you do not already have a root `.env`, create one from `.env.example` using `Copy-Item .env.example .env` in PowerShell or `cp .env.example .env` in a POSIX shell. Then run the host setup.
+
+```sh
+docker compose --env-file .env -f infrastructure/compose.yaml up -d --wait postgres redis
 pnpm install --frozen-lockfile
 pnpm db:deploy
 pnpm db:seed

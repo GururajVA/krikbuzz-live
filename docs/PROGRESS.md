@@ -44,6 +44,10 @@
 | Docker Compose | `docker compose up --build -d --wait` built all four application targets and booted the six-service stack in an isolated project. PostgreSQL 17.12 migrated from an empty volume and reseeding preserved the match, cycle and roster IDs. The API and web health bridge returned exactly HTTP 200 `{"status":"ok"}`, and the separately running worker completed a real BullMQ probe. |
 | Dependency recovery and shutdown | Stopping Redis produced HTTP 503 readiness while liveness stayed HTTP 200. Readiness recovered after Redis restarted. With direct Node entry points, the API and worker received Docker's `SIGTERM`, logged completed cleanup and exited with code 0. |
 
+### Local Compose startup follow-up
+
+The Windows host already had PostgreSQL listening on `5432`. The local Compose stack resumed with `KRIKBUZZ_POSTGRES_PORT=15432` in the ignored root `.env`, selected explicitly with `--env-file .env`. The one-shot initializer exited successfully, the `demo` fixture contained one cycle and 22 players across two teams, and both the web and API responded. The original PostgreSQL listener was still accepting connections on `5432`.
+
 ## Pending
 
 - Incorporate the remaining authoritative API contract and rubric when provided. The liveness contract is confirmed and implemented.
