@@ -36,6 +36,10 @@ FROM runtime AS simulator
 
 CMD ["node", "--enable-source-maps", "apps/api/dist/simulator.js"]
 
+FROM runtime AS relay
+
+CMD ["node", "--enable-source-maps", "apps/api/dist/relay.js"]
+
 FROM runtime AS web
 
 WORKDIR /workspace/apps/web

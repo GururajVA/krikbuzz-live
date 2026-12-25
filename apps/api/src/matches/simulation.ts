@@ -12,7 +12,11 @@ import { generateDelivery } from './generator.js';
 import { applyDelivery, inningsCard, matchResult, otherSide, startInnings } from './scoring.js';
 
 export const DELIVERY_INTERVAL_MS = 2_000;
-type Options = { now?: () => Date; generate?: typeof generateDelivery };
+type Options = {
+  now?: () => Date;
+  generate?: typeof generateDelivery;
+  beforeCommit?: (seq: number) => void;
+};
 type AdvanceResult =
   | { status: 'missing' }
   | { status: 'idle'; nextDeliveryAt: Date | null }
@@ -216,6 +220,7 @@ export async function advanceMatch(
       where: { id: match.id },
       data: { currentEventSeq: seq, lastCycleOrdinal: cycle.ordinal, nextDeliveryAt },
     });
+    options.beforeCommit?.(event.seq);
     return { status: 'committed', ball: event, nextDeliveryAt };
   });
 }

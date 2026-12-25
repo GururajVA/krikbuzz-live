@@ -83,10 +83,28 @@ The Windows host already had PostgreSQL listening on `5432`. The local Compose s
 | Browser | Five Playwright tests passed. The mobile scoreboard displayed a changing live score, retained it during a feed failure and recovered. |
 | Docker Compose | A fresh stack with two simulator replicas recorded the first 12 deliveries and their outbox rows before browser traffic. The maximum gap between those deliveries was 2,004 ms. Restarting both replicas resumed at sequences 14–16, and three more deliveries committed while Redis was stopped. The web bridge, HTTP history and 390 px and 1,440 px scoreboards passed smoke checks. |
 
+## M3 and G1 complete — WebSocket replay and multi-replica delivery
+
+- Added public `/ws?matchId=<id>&since=<seq>` with `type:"ball"` messages, PostgreSQL-ordered replay, heartbeat and bounded socket writes. An active session retains the highest confirmed live sequence while sending older pages, then continues through the same writer.
+- Added the independently supervised outbox relay and per-match Redis subscriptions. Gateways batch active PostgreSQL heads every 350 ms to recover an unannounced final ball. The browser reconnects with jitter, resumes from its last applied score and preserves the visible score while offline. [API contract](API_CONTRACT.md#m3-websocket-score-stream), [real-time design](REALTIME.md), [developer guide](DEVELOPER_GUIDE.md#m3-and-g1-real-time-modules).
+- Fresh isolated PostgreSQL applied all four migrations. Formatting, lint, type checking and the production build passed. All 37 automated tests passed, including 15 unit, 17 integration and 5 mobile Chromium tests. Integration covered commits forced during replay, fixture rollover, channel isolation, a dropped Redis connection, a final unpublished ball with no later notice, expired lease recovery, a gateway restart, duplicate and reordered notices, heartbeat and socket buffer limits.
+- A fresh Docker Compose stack acknowledged three outbox rows before opening the browser. Chromium received a contiguous socket feed and resumed from its last applied score after a graceful containerized API restart.
+
+### Full-cadence local WebSocket benchmark
+
+`pnpm load:ws --clients 50 --balls 120 --max-latency-ms 1000` ran from 21:40:36 to 21:44:35 UTC on December 25, 2026. It used two local API processes with 25 sockets each, a separate relay, real Redis and PostgreSQL, and the real simulator transaction at its two-second cadence. The writer and socket receipts were observed with the same monotonic process clock. PostgreSQL had `synchronous_commit` and `fsync` enabled. The conservative measure starts immediately before the transaction callback returns and ends when the complete message reaches the WS client. It bounds commit-to-receipt from above. No hosted ingress was in this measurement.
+
+| Latency measure | p50 | p95 | p99 | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| Conservative commit-to-receipt bound | 41.08 ms | 70.19 ms | 86.32 ms | 93.36 ms |
+| From PostgreSQL commit acknowledgement | 35.96 ms | 64.86 ms | 81.61 ms | 87.99 ms |
+
+The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequences 1–120, with zero missed, duplicate, late, invalid or out-of-order events and zero disconnected clients. All 120 outbox rows were acknowledged. The largest application message was 6,452 bytes. The 100,000-fan analysis is a sizing model awaiting staged deployment measurements. [Capacity plan](CAPACITY.md).
+
 ## Pending
 
-- Incorporate the remaining authoritative API contract and rubric when provided. The health, authentication and M2 match operations are implemented.
-- Continue with WebSocket publication and replay, predictions and other fan features on their milestone instructions. The M2 live scoreboard uses HTTP polling. The 50-client WebSocket acceptance check awaits that transport.
+- Incorporate the remaining authoritative API contract and rubric when provided. The health, authentication, match operations and public WebSocket delivery are implemented.
+- Continue with predictions, leaderboard and other fan features on their milestone instructions. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 

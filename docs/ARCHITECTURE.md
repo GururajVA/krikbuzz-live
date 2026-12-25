@@ -35,7 +35,7 @@ Dependencies flow from applications into `shared` and `config`. Within `apps/api
 | Jobs and notifications | Outbox leasing, Redis publish, BullMQ dispatch and reconciliation, push sending | Owns delivery attempts and retry controls. Destination-specific workers own their durable domain effects. Push subscriptions are owner-scoped. |
 | Platform | Environment parse, pools, error mapping, readiness, trace IDs, metrics and shutdown | No business rules. Migration credentials are separate from ordinary process credentials. |
 
-The initial API binary serves HTTP and owns its ws gateway. A second role runs scheduling and can be replicated. Relay, settlement, AI and push run as separate entry processes from the same API package with isolated concurrency and connection pools. Hosting can scale HTTP, gateway and worker roles independently, starting with colocated API/ws until measurements justify a gateway-only entry point.
+The API binary serves HTTP and owns its native `ws` gateway. Standalone simulator and relay processes use separate database pools. Gateway replicas share PostgreSQL and the Redis channel prefix. Settlement, AI and push are planned as separate asynchronous work. Hosting can scale gateway and worker roles independently, starting with colocated HTTP and WebSockets.
 
 ## Frontend component hierarchy
 
@@ -54,7 +54,7 @@ flowchart TD
 ```
 
 - Server-render the match shell and public snapshot where helpful. The snapshot and its sequence are read atomically. Hydrate one TanStack Query cache and use cycle-scoped keys for scorecards, predictions, standings and chat. A stable match key carries the active cycle and its score-stream high-water mark.
-- Put one socket coordinator at the match layout boundary for the selected aggregate. Zustand tracks connection status, last applied cursor and local controls. Apply ordered score changes through that coordinator, update the existing query data and de-duplicate by sequence. Invalidate secondary views using their separate revisions. A late historical response cannot overwrite a higher score watermark or a newer cycle.
+- The scoreboard loads an initial snapshot with TanStack Query and mounts one native socket coordinator. Zustand stores the latest applied score, cursor and connection state. The coordinator de-duplicates by sequence and resumes without advancing through a gap. Future secondary views can invalidate their own revisions independently.
 - Keep auth mutations, prediction submission, chat and AI questions feature-local. Acknowledgments reflect server status. Gate “live” on replay completion, preserve stale data with its timestamp and show pending, locked, rejected, empty or retry states where applicable. Push and voice are capability-gated and text remains usable. Offline storage uses only last-known public scorecard snapshots.
 - Build navigation and score updates for narrow screens, keyboard, reduced motion and targeted live-region announcements. A mobile view prioritizes current score, over and connection state before historical cards and engagement panels.
 
@@ -87,7 +87,7 @@ The [root architecture](../ARCHITECTURE.md) covers system boundaries and the una
 
 | Component | Responsibility |
 | --- | --- |
-| Next.js web | Mobile-first match centre, authentication and engagement flows. TanStack Query owns fetched server views. Zustand owns local connection and interface state. One live event handler reconciles the query cache and the current replay position. |
+| Next.js web | Mobile-first match centre and authentication with planned engagement flows. TanStack Query fetches the initial scoreboard. The live socket coordinator updates the score, replay position and connection state in Zustand. |
 | Express API and ws gateway | HTTP contract, authenticated actions, match and scorecard reads, native WebSocket subscriptions, bounded replay and live fan-out. API replicas share PostgreSQL and subscribe to relevant Redis channels. |
 | Simulation and background workers | Simulate scheduled deliveries, relay committed changes, settle predictions, and process AI or notification jobs. Use separately bounded execution for simulation, relay and provider work so endpoint latency and model quotas cannot starve the match clock. |
 | PostgreSQL and Prisma | Authoritative fixtures, users, append-only match events, transactional scorecard projections, prediction windows and settlements, leaderboard data, chat moderation decisions, generated artifacts and outbox work. |
@@ -104,11 +104,38 @@ Use the separately runnable entry points above with the root workspace structure
 
 Multiple simulator instances discover due matches without waiting on one busy match. Claim and recheck the match while holding its database row lock, and obtain the relevant over lock in the match-to-over order. Work is deterministic from a persisted cycle seed, rules version and attempt identity. A worker crash before commit rolls back the attempt. A crash after commit leaves the next position and outbox durable. On boot, recheck due time and resume with a bounded catch-up policy that spaces resumed attempts and honors outstanding deadlines. Exactly one active cycle belongs to `demo`, every innings has a fresh identity, and the public score sequence advances through cycle transitions. See [Data model](DATA_MODEL.md) and [Cricket and prediction rules](CRICKET_RULES.md).
 
+```mermaid
+sequenceDiagram
+    participant S as Simulator
+    participant P as PostgreSQL primary
+    participant R as Outbox relay
+    participant X as Redis
+    participant A as API replica A
+    participant B as API replica B
+    participant C as Reconnecting client
+    C->>B: /ws with last applied cursor C
+    B->>B: Register session before head read
+    B->>X: Ensure room subscription
+    B->>P: Capture committed head H
+    B->>P: Read bounded pages after C through H
+    S->>P: Commit next delivery, score and outbox
+    R->>P: Lease committed outbox intent
+    R->>X: Publish advisory sequence notice
+    X-->>A: Wake match room A
+    X-->>B: Wake match room B
+    B->>P: Confirm higher committed head
+    B-->>C: Replay through H
+    B-->>C: Send committed suffix via the same writer
+    loop Every 350 ms while rooms are active
+        B->>P: Reconcile current heads including lost notices
+    end
+```
+
 ## Live delivery and recovery
 
 - Assign a monotonic cursor per ordered match stream in the same transaction as its events. The snapshot and its cursor come from one consistent database view. Keep private or filtered streams from creating apparent gaps in the public cursor.
 - For a subscription, register and buffer live updates before reading the replay boundary. Replay committed events after the supplied cursor through the captured boundary. Drain the buffered stream in order, discard duplicates and reconcile gaps against PostgreSQL. Use bounded queues for replay and slow consumers.
-- Pub/sub is a wake-up and fan-out path. Detect missing updates on an active connection as well as on reconnect. Compare subscribed high-water marks with PostgreSQL on subscriber recovery and at a bounded reconciliation interval. Batch these reads by active match across clients. A stale or invalid cursor follows the contract's resync behavior once defined.
+- Pub/sub wakes the ordered delivery path. Gateways compare subscribed high-water marks with PostgreSQL on Redis recovery and on a periodic tail check. The public socket rejects an invalid cursor and retains the stable range needed for reconnection. [Wire contract](API_CONTRACT.md#m3-websocket-score-stream).
 - Apply each event idempotently on the client. Resume from the last applied cursor with jittered backoff. Explicitly show reconnecting or stale data and return to live after catch-up. Use heartbeats and clean up subscriptions and buffers after disconnects.
 - Measure every committed ball to complete client-frame receipt for all 50 connected evaluation clients. Every pair must arrive within 1 second. Track UI application separately alongside delivery percentiles, sequence gaps, replay time, outbox lag, socket count and backpressure. See [Real-time protocol design](REALTIME.md) and [Capacity and deployment](CAPACITY.md).
 

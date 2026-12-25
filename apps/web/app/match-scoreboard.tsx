@@ -12,6 +12,7 @@ import {
   type TeamSide,
 } from '@krikbuzz/shared';
 import { useState } from 'react';
+import { useMatchStream, type StreamStatus } from './use-match-stream';
 
 const rate = (value: number | null) => (value === null ? '—' : value.toFixed(2));
 
@@ -24,7 +25,14 @@ function deliveryLabel(ball: BallFacts): string {
   return ball.runs === 0 ? '·' : String(ball.runs);
 }
 
-function Scorecard({ match, stale }: { match: MatchFeed; stale: boolean }) {
+const connectionLabel: Record<StreamStatus, string> = {
+  connecting: 'Connecting to live score',
+  live: 'Simulated live',
+  reconnecting: 'Reconnecting to live score',
+  offline: 'Offline · last known score',
+};
+
+function Scorecard({ match, status }: { match: MatchFeed; status: StreamStatus }) {
   const ball = match.latestBall;
   const team = (side: TeamSide) =>
     match.teams.find((candidate) => candidate.side === side)?.name ?? side;
@@ -32,7 +40,9 @@ function Scorecard({ match, stale }: { match: MatchFeed; stale: boolean }) {
     return (
       <div className="score-empty">
         <h2>{match.teams.map(({ name }) => name).join(' vs ') || 'Demo match'}</h2>
-        <p>Waiting for the first delivery.</p>
+        <p role="status">
+          {status === 'live' ? 'Waiting for the first delivery.' : connectionLabel[status]}
+        </p>
       </div>
     );
 
@@ -59,11 +69,11 @@ function Scorecard({ match, stale }: { match: MatchFeed; stale: boolean }) {
   const { wides, noBalls, byes, legByes } = scorecard.extras;
 
   return (
-    <section aria-label="Live scoreboard" className="scorecard">
+    <section aria-label="Live scoreboard" className="scorecard" data-sequence={ball.seq}>
       <div className="score-heading">
         <div>
-          <p className="score-status" data-stale={stale} role="status">
-            {stale ? 'Score updates delayed' : result ? 'Match complete' : 'Simulated live'}
+          <p className="score-status" data-stale={status !== 'live'} role="status">
+            {status === 'live' && result ? 'Match complete' : connectionLabel[status]}
           </p>
           <h2>{batting}</h2>
         </div>
@@ -212,7 +222,12 @@ function Scorecard({ match, stale }: { match: MatchFeed; stale: boolean }) {
   );
 }
 
-function MatchFeedContent() {
+function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | undefined }) {
+  const { ball, status } = useMatchStream(match.id, match.latestBall, wsOrigin);
+  return <Scorecard match={{ ...match, latestBall: ball }} status={status} />;
+}
+
+function MatchFeedContent({ wsOrigin }: { wsOrigin?: string | undefined }) {
   const query = useQuery({
     queryKey: ['matches'],
     queryFn: async ({ signal }) => {
@@ -221,7 +236,9 @@ function MatchFeedContent() {
       return matchesResponseSchema.parse(await response.json());
     },
     retry: false,
-    refetchInterval: 1_000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    networkMode: 'always',
   });
   const match = query.data?.matches.find(({ id }) => id === DEMO_MATCH_PUBLIC_ID);
   if (query.isPending)
@@ -241,18 +258,14 @@ function MatchFeedContent() {
     );
   if (!match) return <p className="score-empty">No demo match is available yet.</p>;
 
-  const stale =
-    query.isError ||
-    (match.latestBall !== null &&
-      query.dataUpdatedAt - Date.parse(match.latestBall.occurredAt) > 8_000);
-  return <Scorecard match={match} stale={stale} />;
+  return <LiveMatch key={match.id} match={match} wsOrigin={wsOrigin} />;
 }
 
-export function MatchScoreboard() {
+export function MatchScoreboard({ wsOrigin }: { wsOrigin?: string | undefined }) {
   const [queryClient] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queryClient}>
-      <MatchFeedContent />
+      <MatchFeedContent wsOrigin={wsOrigin} />
     </QueryClientProvider>
   );
 }

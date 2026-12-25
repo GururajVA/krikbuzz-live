@@ -1,23 +1,22 @@
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { ballEventSchema, type MatchFeed } from '@krikbuzz/shared';
+import {
+  ballEventSchema,
+  matchIdSchema,
+  sequenceQuerySchema,
+  type MatchFeed,
+} from '@krikbuzz/shared';
 import { Router } from 'express';
-import { z } from 'zod';
 import { authenticate, requireRole } from '../auth/middleware.js';
 import { ApiError } from '../http/errors.js';
 import type { Database } from '../platform/database.js';
+import { readDeliveryPage } from './history.js';
 import { advanceMatch } from './simulation.js';
 
-const publicIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
-const sequenceSchema = z
-  .string()
-  .regex(/^(0|[1-9]\d{0,15})$/)
-  .transform(BigInt)
-  .refine((seq) => seq <= BigInt(Number.MAX_SAFE_INTEGER))
-  .optional();
+const sequenceSchema = sequenceQuerySchema.optional();
 
 function matchId(value: unknown): string {
-  const parsed = publicIdSchema.safeParse(value);
+  const parsed = matchIdSchema.safeParse(value);
   if (!parsed.success) throw new ApiError(400, 'INVALID_MATCH_ID', 'Invalid match ID.');
   return parsed.data;
 }
@@ -31,16 +30,8 @@ async function* ballHistory(database: Database, matchId: string, after: bigint, 
   yield '{"balls":[';
   let cursor = after;
   while (cursor < head) {
-    const rows = await database.delivery.findMany({
-      where: { matchId, seq: { gt: cursor, lte: head } },
-      orderBy: { seq: 'asc' },
-      take: 128,
-      select: { seq: true, event: true },
-    });
-    if (!rows.length) throw new Error('Committed match history is incomplete.');
+    const rows = await readDeliveryPage(database, matchId, cursor, head, 128);
     for (const row of rows) {
-      if (row.seq !== cursor + 1n)
-        throw new Error('Committed match history contains a sequence gap.');
       yield `${cursor === after ? '' : ','}${JSON.stringify(row.event)}`;
       cursor = row.seq;
     }
@@ -105,7 +96,9 @@ export function createMatchesRouter(database: Database, signingSecret: string) {
     response.type('application/json').setHeader('Cache-Control', 'no-store');
     try {
       await pipeline(
-        Readable.from(ballHistory(database, match.id, cursor.data ?? 0n, match.currentEventSeq)),
+        Readable.from(
+          ballHistory(database, match.id, BigInt(cursor.data ?? 0), match.currentEventSeq),
+        ),
         response,
       );
     } catch (error) {

@@ -1,7 +1,7 @@
 import { Redis } from 'ioredis';
 import type { Logger } from 'pino';
 
-type RedisRole = 'api' | 'producer' | 'worker';
+type RedisRole = 'api' | 'producer' | 'worker' | 'subscriber' | 'relay';
 
 export function createRedisConnection(url: string, role: RedisRole, logger: Logger): Redis {
   const connection = new Redis(url, {
@@ -10,6 +10,10 @@ export function createRedisConnection(url: string, role: RedisRole, logger: Logg
     maxRetriesPerRequest: role === 'worker' ? null : 1,
     retryStrategy: (attempt) => Math.min(attempt * 250, 5_000),
     ...(role === 'worker' ? {} : { commandTimeout: 4_000 }),
+    ...(role === 'subscriber' || role === 'relay'
+      ? { enableOfflineQueue: false, commandTimeout: 1_000 }
+      : {}),
+    ...(role === 'subscriber' ? { autoResubscribe: false } : {}),
   });
 
   connection.on('error', () => logger.warn({ redisRole: role }, 'Redis connection error'));

@@ -2,7 +2,7 @@
 
 ## Status
 
-The health, M1 authentication and M2 match operations below are implemented. The remaining authoritative contract is pending. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and transports and requires exact contract preservation.
+The health, authentication, match operations and public M3 WebSocket below are implemented. Remaining contract details are pending. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and transports and requires exact contract preservation.
 
 ## Foundation health operations
 
@@ -36,7 +36,15 @@ Send the one-hour JWT as `Authorization: Bearer <token>`. `POST /api/matches/:id
 
 Each ball includes `matchId`, exact integer `seq`, `cycleId`, `inningsId`, UTC `occurredAt`, the adjudicated `delivery`, a current `innings` summary, `firstInnings` during a chase, `scorecard` and `result`. The delivery records attempt ordinal, over and six-ball position, striker, non-striker, bowler, runs and extras, boundary, dismissal and free-hit status. The scorecard includes batter and bowler figures, partnerships, recent deliveries, target, and nullable current and required rates. The full payload is defined by the [shared schemas](../packages/shared/src/match.ts). On the wire, `seq` is a JSON number constrained to JavaScript's exact integer range. PostgreSQL and the query range use `bigint` internally. The outbox keeps the same sequence as the historical record.
 
-The browser polls its same-origin `GET /api/matches` bridge once per second while active. During an outage it keeps the last successful score and labels it delayed. WebSocket transport and the 50-client acceptance check remain in the real-time milestone.
+The browser obtains a committed starting score through its same-origin `GET /api/matches` bridge. It then uses that score's sequence to open the WebSocket and advances the score from contiguous ball messages.
+
+## M3 WebSocket score stream
+
+Connect to `/ws?matchId=<id>&since=<seq>`. Both query values are required once. `since` is the last ball the client has applied, or `0` to read the entire stream. Each complete text message contains `{"type":"ball","seq":123,...}`, with the same top-level fields as the HTTP ball snapshot. The server replays every ball above `since` in order, then continues with new balls on the same connection. The public socket accepts no application messages from clients. WebSocket control frames handle heartbeat.
+
+Public score viewing needs no token. Browser `Origin` values must appear in `CORS_ORIGINS`. Native clients can omit `Origin`. Invalid query values receive HTTP 400, unknown matches HTTP 404 and disallowed origins HTTP 403 before upgrade. Following upgrade, a cursor ahead of the committed head or an application message from the client closes with 1008. A restart can close with 1012 and a slow or capacity-limited connection with 1013. On failure reconnect with the most recent applied sequence. Protected HTTP actions continue to require their authorized credentials.
+
+Redis notifications wake the gateway. PostgreSQL determines which committed records belong in each replay and live sequence. Reconnecting to a different API replica uses the same durable cursor. [Replay design](REALTIME.md).
 
 This inventory defines what to locate in the source specification. Capability names are descriptions of user operations. The source will determine which operations are exposed and how they are transported.
 
@@ -44,7 +52,7 @@ This inventory defines what to locate in the source specification. Capability na
 | --- | --- | --- |
 | Account and authentication | M1 signup, login and Bearer roles | Later account actions and WebSocket credential transport |
 | Matches and scorecards | M2 listing, historical deliveries and manual due-ball command | Additional filters, archive views or contract fields where prescribed |
-| WebSocket updates and recovery | Receive live events, reconnect and recover missed data | Upgrade URL, origin and auth rules, subscription messages, event names and payloads, cursor scope and encoding, ordering, heartbeats, close codes, replay limits and resync behavior |
+| WebSocket updates and recovery | M3 public `/ws` ball stream, ordered replay from `since` and heartbeat | Contract for future protected socket operations and ancillary event streams |
 | Predictions | See over windows, submit a prediction and observe the outcome | Methods and paths, payload and response schemas, cutoff semantics, duplicate or edit behavior, validation errors, outcomes and points |
 | Leaderboards | Read standings and receive live changes | Required scope, fields, tie-breaking, pagination, revision handling and live event format |
 | Fan chat | Submit, moderate and display messages | Input and output schemas, moderation states, permitted visibility, history, limits and notification events |

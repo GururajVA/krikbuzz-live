@@ -3,8 +3,9 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
-test('the mobile scoreboard follows committed deliveries and recovers after a feed failure', async ({
+test('the mobile scoreboard follows committed deliveries and reconnects from the visible score', async ({
   page,
+  context,
 }) => {
   const simulator = spawn(
     process.execPath,
@@ -21,22 +22,42 @@ test('the mobile scoreboard follows committed deliveries and recovers after a fe
   );
   const exit = once(simulator, 'exit');
   try {
+    const cursors: number[] = [];
+    page.on('websocket', (stream) => {
+      const url = new URL(stream.url());
+      if (url.pathname === '/ws') cursors.push(Number(url.searchParams.get('since')));
+    });
     await page.goto('/');
     const scoreboard = page.getByRole('region', { name: 'Live scoreboard' });
     await expect(scoreboard).toBeVisible({ timeout: 12_000 });
     await expect(scoreboard.getByRole('table', { name: 'Batting' })).toBeVisible();
     await expect(scoreboard.getByRole('table', { name: 'Bowling' })).toBeVisible();
-    const recent = scoreboard.getByRole('region', { name: 'Recent deliveries' });
-    const deliveries = await recent.getByRole('listitem').allTextContents();
-    await expect
-      .poll(() => recent.getByRole('listitem').allTextContents(), { timeout: 8_000 })
-      .not.toEqual(deliveries);
+    const sequence = async () => Number(await scoreboard.getAttribute('data-sequence'));
+    const first = await sequence();
+    await expect.poll(sequence, { timeout: 8_000 }).toBeGreaterThan(first);
 
     await page.route('**/api/matches', (route) => route.fulfill({ status: 503 }));
-    await expect(scoreboard.getByText('Score updates delayed')).toBeVisible();
+    await context.setOffline(true);
+    await expect(scoreboard.getByText('Offline · last known score')).toBeVisible();
+    const last = await sequence();
     await expect(scoreboard.getByRole('table', { name: 'Batting' })).toBeVisible();
-    await page.unroute('**/api/matches');
-    await expect(scoreboard.getByText('Score updates delayed')).toHaveCount(0);
+    await expect
+      .poll(
+        async () => {
+          const response = await context.request.get('http://127.0.0.1:4100/api/matches');
+          const matches = (await response.json()) as {
+            matches: { id: string; latestBall: { seq: number } }[];
+          };
+          return matches.matches.find(({ id }) => id === 'demo')?.latestBall.seq ?? 0;
+        },
+        { timeout: 8_000 },
+      )
+      .toBeGreaterThan(last);
+    await expect.poll(sequence).toBe(last);
+    await context.setOffline(false);
+    await expect.poll(() => cursors.at(-1)).toBe(last);
+    await expect.poll(sequence, { timeout: 8_000 }).toBeGreaterThan(last);
+    await expect(scoreboard.getByText('Offline · last known score')).toHaveCount(0);
   } finally {
     simulator.kill();
     await exit;

@@ -25,9 +25,11 @@ The [M2 migration](../apps/api/prisma/migrations/20261225020000_cricket_simulati
 | `innings` | UUID primary key and unique cycle/number. Stores batting side, start/end times and JSON projection of the current scorecard. |
 | `over_states` | Primary key `(innings_id, number)`. Stores attempts, legal balls, runs and start/end times. The last over can close incomplete when the innings ends. |
 | `deliveries` | Primary key `(match_id, seq)`, unique `(innings_id, attempt)`, and composite foreign keys for cycle, innings, over and roster participants. Stores the canonical run, dismissal and participant facts as columns and an immutable JSON event snapshot for replay. |
-| `match_event_outbox` | One row per `(match_id, seq)`, constrained to the delivery, with creation time, nullable publication time and a pending index for the next real-time milestone. |
+| `match_event_outbox` | One row per `(match_id, seq)`, constrained to the delivery, with creation and nullable publication times and a pending index. M3 adds paired lease deadline and UUID token, plus a token index for acknowledgements. |
 
 The match row lock guards due-time evaluation, cycle and innings changes, contiguous cursor allocation, score state, over upsert, persisted facts and outbox insertion. The public cursor is a delivery integer in M2. The delivery snapshot includes innings and match transitions. The database bounds the cursor to the exact JSON number range, which covers roughly 570 million years at a two-second delivery cadence. The API captures a high-water position before streaming ordered chunks from the delivery primary key. The feed obtains its latest snapshot from a repeatable-read transaction. [Simulation transaction](../apps/api/src/matches/simulation.ts), [HTTP reads](../apps/api/src/matches/router.ts).
+
+The [M3 migration](../apps/api/prisma/migrations/20261225030000_realtime_relay/migration.sql) permits multiple relays to claim distinct pending rows. Each claim uses a short locking statement and stores an expiry. Redis publication happens after the claim returns. The acknowledgement only clears rows that still have the worker's token. The foreign key guarantees every notice refers to a persisted ball. [Publication](../apps/api/src/realtime/publication.ts).
 
 ## Identity, time and scope
 

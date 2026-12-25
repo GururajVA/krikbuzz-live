@@ -8,6 +8,7 @@ x-app-build: &app-build
 x-backend-environment: &backend-environment
   DATABASE_URL: postgresql://krikbuzz:krikbuzz_local_only@postgres:5432/krikbuzz?schema=public
   REDIS_URL: redis://redis:6379
+  REALTIME_CHANNEL_PREFIX: ${REALTIME_CHANNEL_PREFIX:-krikbuzz}
   LOG_LEVEL: info
   NODE_ENV: development
 
@@ -117,12 +118,23 @@ services:
     init: true
     restart: unless-stopped
 
+  relay:
+    build:
+      <<: *app-build
+      target: relay
+    environment:
+      <<: *backend-environment
+    depends_on: *backend-dependencies
+    init: true
+    restart: unless-stopped
+
   web:
     build:
       <<: *app-build
       target: web
     environment:
       API_ORIGIN: http://api:4000
+      PUBLIC_WS_ORIGIN: 'ws://127.0.0.1:${KRIKBUZZ_API_PORT:-4000}'
     depends_on:
       api:
         condition: service_healthy

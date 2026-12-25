@@ -2,7 +2,7 @@
 
 ## Current status
 
-The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds account signup, login and roles. M2 adds the dedicated simulator, scorecards, ordered HTTP history and the live match feed. The later sections mark planned WebSocket, prediction and AI behavior. [Progress](PROGRESS.md) records executed verification.
+The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication and roles. M2 adds the simulator, scorecards and HTTP history. M3 and G1 add the relay, ordered socket replay, browser reconnect and horizontal delivery. The later sections mark planned prediction and AI behavior. [Progress](PROGRESS.md) records executed verification.
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
@@ -43,7 +43,17 @@ The API defaults to loopback port 4000 and logs at `info`. Production configurat
 | Transaction and rollover | `advanceMatch` locks the match row, checks due time against the PostgreSQL clock and writes one attempt. `rollOver` copies fixture roster references into a new cycle and switches the first batting side. [Simulation](../apps/api/src/matches/simulation.ts). |
 | Cricket rules | `startInnings` initializes the roster state. `applyDelivery` adjudicates a winning attempt, applies run and strike changes, records wickets, and evaluates completion. `inningsCard` calculates presentation rates and `matchResult` determines the winner or tie. `generateDelivery` selects weighted outcomes from the cycle seed and attempt identity. [Scoring](../apps/api/src/matches/scoring.ts), [generator](../apps/api/src/matches/generator.ts). |
 | Feed and history | `createMatchesRouter` returns a repeatable-read scoreboard snapshot, serves admin-only manual simulation and uses `ballHistory` to stream every delivery above the cursor through a pinned head. [Routes](../apps/api/src/matches/router.ts), [wire schemas](../packages/shared/src/match.ts). |
-| Mobile scoreboard | `MatchScoreboard` polls a validated same-origin feed through TanStack Query. It keeps the last successful snapshot visible during connection failures and marks updates delayed when the stream stalls. [Scoreboard](../apps/web/app/match-scoreboard.tsx), [bridge](../apps/web/app/api/matches/route.ts). |
+| Mobile scoreboard | `MatchScoreboard` uses TanStack Query to bootstrap from a validated same-origin feed, then displays the latest ball applied by the socket coordinator. [Scoreboard](../apps/web/app/match-scoreboard.tsx), [bridge](../apps/web/app/api/matches/route.ts). |
+
+### M3 and G1 real-time modules
+
+| Module | Responsibility and entry points |
+| --- | --- |
+| Outbox relay | `publishPending` claims rows with an expiring token, publishes versioned Redis notices after the claim commits and acknowledges the current token. `relay.ts` retries pending batches in an independent process. [Publication](../apps/api/src/realtime/publication.ts), [relay entry point](../apps/api/src/relay.ts). |
+| Gateway and match rooms | `attachScoreGateway` handles origin and path validation, active rooms, Redis re-subscription, PostgreSQL head reconciliation, heartbeat scheduling and graceful socket shutdown. [Gateway](../apps/api/src/realtime/gateway.ts). |
+| Replay and delivery | `createScoreSession` owns the cursor and one ordered write, retaining a single highest target during initial replay. `createPageReader` shares encoded pages and bounds in-flight reads. `readDeliveryPage` verifies every immutable sequence and is also used by HTTP history. [Session](../apps/api/src/realtime/session.ts), [page reader](../apps/api/src/realtime/pages.ts), [database history](../apps/api/src/matches/history.ts). |
+| Browser recovery | `useMatchStream` stores the applied score and cursor together in Zustand, retries with exponential backoff and jitter, and reconnects from that cursor on a gap. A network outage leaves the last score visible. [Stream hook](../apps/web/app/use-match-stream.ts). |
+| Verification harness | `measureDelivery` launches two API processes and the relay, instruments the simulator's commit boundary, and checks complete receipt and order per client. The fault integration suite holds the first replay page and cuts the Redis transport independently of PostgreSQL. [Load harness](../apps/api/test-support/realtime-load.ts), [integration suite](../apps/api/test/realtime.integration.test.ts). |
 
 ### Planned domain modules
 
@@ -51,7 +61,6 @@ The API defaults to loopback port 4000 and logs at `info`. Production configurat
 | --- | --- | --- |
 | Web match centre | Render mobile scorecard and engagement flows with TanStack Query server state and Zustand connection and UI state. | Load the initial scorecard, apply ordered live updates, resume from the last applied cursor, and surface pending, stale or failed views. |
 | Express API and WebSocket gateway | Enforce transport contracts, validate inputs and authorize each protected action or subscription. | Resolve the authenticated identity, read a consistent snapshot, register a subscription, replay missed events and hand off to live updates. |
-| Outbox relay | Publish committed PostgreSQL delivery pointers and schedule work after commit. | Claim pending work, retry each destination independently and reconcile incomplete work after restart. |
 | Predictions and rankings | Enforce over windows and calculate results from committed match facts. | Validate and record an eligible prediction, close its window, settle it once and publish a committed leaderboard revision. |
 | AI and moderation workers | Run bounded Gemini or Groq tasks for moderation, commentary, answers and innings summaries. | Load the source facts, call the provider under task limits, validate evidence and persist the result or failure state. Publish only approved chat. |
 | Client extensions | Offer required push, offline scorecard and voice flows within browser capabilities. | Manage opt-in push subscriptions, display timestamped public cached scorecards and pass voice input through the supported match Q&A flow. |
@@ -69,15 +78,15 @@ The API defaults to loopback port 4000 and logs at `info`. Production configurat
 1. Automatic and admin requests call `advanceMatch`. Inside the transaction, it locks `matches` with `FOR UPDATE` and reads `clock_timestamp()`. Callers waiting for the same slot see the next due time after the winner commits and return without writing.
 2. The reducer uses the committed innings projection and candidate outcome. Wide and no-ball attempts leave the legal count unchanged. Strike changes on odd completed runs and when a legal sixth ball ends the over. The innings state records partnership boundaries and the match result.
 3. The transaction writes the innings and over projections, durable adjudicated delivery and event snapshot, the associated outbox pointer, and the next due time. All are rolled back if any write fails. Following a crash, the next writer reads the persisted due time and resumes a single overdue attempt before returning to regular cadence.
-4. The browser currently polls the latest scoreboard. The history route captures the committed head and reads 128-row batches by sequence without a public result limit. It checks for gaps while streaming the JSON array. A connection interrupted during streaming must retry with its last complete cursor.
+4. The browser bootstraps with the current HTTP scoreboard and follows WebSocket deliveries. The HTTP history route captures the committed head and streams 128-row batches in sequence without a public result limit. An interrupted history response can retry from its last applied cursor.
 
 The scoring reducer tracks the event cursor, delivery attempt and legal ball count separately. This keeps replay ordering independent of how an over counts deliveries. Verify edge cases against the applicable competition rules and compare a rebuilt scorecard with the transactional projection.
 
 For a demo rollover, trace the stable match aggregate and `demo` public ID to the new `match_cycles` record and distinct innings records. The score cursor continues even when inning and over ordinals restart. Walk through a wide, no-ball, end-of-over strike swap and chase-ending extra using the [worked cricket examples](CRICKET_RULES.md#worked-examples). Match each transition to transaction and uniqueness constraints in the [data model](DATA_MODEL.md).
 
-### Planned WebSocket recovery
+### WebSocket recovery
 
-A snapshot pairs the scorecard with the cursor from the same database view. On subscription, the gateway starts buffering live notices before it captures the replay boundary from the primary. It reads committed events after the client's cursor through that boundary, drains buffered events in order and deduplicates overlaps. The same writer owns both paths. On an open connection, periodic reconciliation and subscriber recovery address missing notices even if a later event never arrives. Buffer limits prevent slow subscribers from exhausting memory, and cursor resync behavior follows the supplied contract. Public and private data visibility must be consistent across snapshots, replay and live delivery. For the 50-client run, trace a specific committed ball to all 50 complete-message receipts, independently of UI rendering. [Real-time acceptance](REALTIME.md#acceptance-verification).
+A snapshot pairs the scorecard with the cursor from the same database view. `join` registers the session before sampling the PostgreSQL replay head. During replay a higher confirmed head is retained as one integer, so the writer can read the contiguous suffix even when live notices are reordered. A single writer owns both paths. Each gateway also reconciles its active room heads every 350 ms so a missed final Redis notice is recovered. A slow reader is closed so it can resume from the most recent applied sequence on a healthy replica. Follow the same transaction and complete-message receipt in the load harness to explain the latency bracket. [Real-time acceptance](REALTIME.md#acceptance-verification).
 
 ### Prediction submission and settlement
 
@@ -129,6 +138,14 @@ For interview preparation, explain why the application uses a primary replay hea
 | Live score stops changing | Compare successive `GET /api/matches` responses and the timestamps of the latest balls. Check simulator logs, PostgreSQL connectivity, migration status, the demo cycle and `matches.next_delivery_at`. Verify the simulator process is supervised separately from the API. |
 | Manual simulation returns `ball:null` | Compare `nextDeliveryAt` with the database clock. Another caller may already have advanced that slot. If no time is scheduled, verify the fixture was seeded. |
 | Score totals disagree with delivery history | Query deliveries by innings and order by attempt, start with the snapshotted lineup, and fold the canonical outcomes through `applyDelivery`. Compare this to `innings.state` and the over totals. The [simulation integration suite](../apps/api/test/simulation.integration.test.ts) demonstrates the reconciliation. |
+
+### Real-time diagnostics
+
+| Symptom | Diagnostic sequence |
+| --- | --- |
+| Socket upgrade fails | Check `/ws` routing, the single `matchId` and `since` values, the configured public origin and ingress upgrade headers. The HTTP snapshot's latest sequence is a starting cursor. |
+| Score streams fall back to periodic delivery | Confirm the relay runs and compare outbox creation and publication times. Inspect Redis connection logs and `PUBSUB NUMSUB` for the expected prefix and match UUID. PostgreSQL reconciliation can keep the stream moving while publication is unavailable. |
+| Reconnect loops or scores lag | Inspect close codes. For 1013, check socket buffering, gateway resource pressure and the shared replay budget. For 1011, check primary availability and committed sequence continuity. Reconnect from the last applied cursor to reproduce the issue. |
 
 ### Planned domain diagnostics
 

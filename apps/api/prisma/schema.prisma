@@ -196,8 +196,11 @@ model MatchEventOutbox {
   seq         BigInt
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  leaseUntil  DateTime? @map("lease_until") @db.Timestamptz(6)
+  leaseToken  String?   @map("lease_token") @db.Uuid
   delivery    Delivery  @relation(fields: [matchId, seq], references: [matchId, seq], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([matchId, seq])
+  @@index([leaseToken])
   @@map("match_event_outbox")
 }

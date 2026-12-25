@@ -1,8 +1,6 @@
 # Real-time delivery and recovery
 
-M2 implements the committed delivery stream and its historical HTTP reader. Each sequence identifies exactly one ball, including wide and no-ball attempts. Innings and cycle transitions appear within ball snapshots. The Redis relay and WebSocket lifecycle below are planned. Use the [M2 API contract](API_CONTRACT.md#m2-matches-and-deliveries) for current HTTP behavior.
-
-This document specifies planned internal behavior. The external upgrade path, public payloads, cursor encoding, authentication transport and error codes depend on the authoritative [API contract](API_CONTRACT.md). Terms such as subscription, replay boundary and caught up describe lifecycle states.
+M3 exposes the committed sequence through `/ws?matchId=<id>&since=<seq>`. Each sequence identifies one ball, including wide and no-ball attempts. Innings and cycle transitions appear in ball snapshots. The HTTP reader and the WebSocket gateway use the same ordered PostgreSQL delivery query. [Public contract](API_CONTRACT.md#m3-websocket-score-stream).
 
 ## Stream identity and committed order
 
@@ -13,47 +11,46 @@ This document specifies planned internal behavior. The external upgrade path, pu
 
 ## Redis topology
 
-Use a dedicated subscriber connection per gateway process, with a reference-counted local route per active stream. Reserve separate connections and pools for publishing, BullMQ job traffic and shared admission rates. Namespace channels by environment, internal schema version, stream kind and aggregate UUID. The score stream uses the stable match UUID. Approved chat and auxiliary revisions use distinct cycle-scoped channels. Keep BullMQ queue names and rate-limit keys outside the pub/sub channels.
+A gateway uses one dedicated Redis subscriber and subscribes to `<REALTIME_CHANNEL_PREFIX>:v1:score:<match-uuid>` while its local room is active. The last disconnect releases that room's subscription. Redis reconnect re-subscribes all current rooms. Authentication counters and BullMQ use separate connections and namespaces.
 
-A notice carries a typed stream identity, committed sequence or revision, and schema version. Validate it at the subscriber boundary and use it to wake the relevant router. Load authoritative public records through the indexed PostgreSQL range, coalesced once for sessions that need the same range. Discard obsolete notices and reconcile against the primary for sequence jumps or reconnects. During a Redis outage keep the durable relay pending and use bounded active-stream high-water polling. A subscriber acknowledged by Redis is a readiness detail. It represents neither persistence nor delivery to clients.
+The standalone relay polls every 50 ms while healthy. It atomically claims up to 64 unpublished rows with `FOR UPDATE SKIP LOCKED`, a UUID token and a five-second lease. It publishes `{version:1,seq}` after the claim releases its locks. Successful publication marks the rows using the same lease token. A crash before acknowledgement can cause duplicate publication when the lease expires. Redis acknowledgements can occur with zero subscribers because subscribers can recover from PostgreSQL. A notice supplies a wake-up hint. The gateway confirms the high-water position from the primary before using it. Old notices, reordered notices and notices ahead of the primary cannot change the committed sequence. [Relay](../apps/api/src/realtime/publication.ts), [gateway](../apps/api/src/realtime/gateway.ts).
 
 ## Connection and subscription
 
 ```mermaid
 stateDiagram-v2
     [*] --> Upgrade
-    Upgrade --> Unsubscribed: origin and auth policy
-    Unsubscribed --> Registering: authorized subscription
-    Registering --> Replaying: primary head captured
-    Replaying --> Live: ordered replay and buffered suffix
-    Live --> Replaying: gap or missed tail
-    Live --> Draining: deployment drain
-    Draining --> Closed
+    Upgrade --> Registering: public match and cursor accepted
+    Upgrade --> Closed: invalid input or origin
+    Registering --> Replaying: room registered and primary head sampled
+    Replaying --> Live: ordered replay through captured head and suffix
+    Live --> Live: Redis wake-up or primary tail check
+    Live --> Closed: deployment restart or timed-out heartbeat
     Live --> Closed: disconnect or backpressure
     Replaying --> Closed: disconnect or backpressure
     Closed --> [*]
 ```
 
-1. Accept the WebSocket upgrade over WSS through the configured ingress. Enforce allowed origins where applicable, contract credential and authorization requirements, bounded handshake and subscription time, and connection admission limits. Use schema validation and payload bounds on later messages. Public score access and protected stream permissions follow the contract. Treat all cursor input as untrusted.
-2. Register the session with the gateway's per-match router and begin buffering live discoveries **before** sampling PostgreSQL. A router opening a new Redis subscription waits for its subscription acknowledgement. An existing ready subscription registers the new session before continuing. In degraded Redis mode the router explicitly enables database reconciliation and registers the session before sampling.
-3. Capture the committed high-water mark `H` from the PostgreSQL primary **after** that registration barrier. Load a first-visit score snapshot and its sequence from a consistent primary read when the contract calls for a snapshot. Resume uses the last contiguous event the client applied as its cursor `C`; a snapshot at a newer position cannot satisfy a resume request.
-4. Validate cursor identity and range against the authorized match and `H`. Missing or malformed input, wrong match, and a cursor beyond the committed head follow contract error semantics. Keep event rows queryable across the full evaluation and replay horizon. Surface a missing retained row or a regressing head as a recovery fault and alert on it.
+1. Validate the exact path, a single match ID and `since`, applicable browser origin, and match existence. The public score stream is unauthenticated and read-only. The gateway allows up to 64 in-flight upgrades and 5,000 sockets including pending upgrades. A pending match lookup has a five-second socket deadline.
+2. Attach the session to the local match room before sampling a head. Subscribe the room or reuse its pending Redis subscription acknowledgement. In degraded mode the room remains registered with periodic database reconciliation.
+3. Capture the committed high-water mark `H` from the primary after registration. The writer validates the cursor `C` against `H`. The browser fetches a consistent HTTP snapshot only at initial entry and reconnects using the last score it applied.
+4. A cursor ahead of the primary closes with 1008. A missing committed row or regressed primary head closes with 1011 and is logged. [PostgreSQL transaction visibility](https://www.postgresql.org/docs/17/transaction-iso.html).
 
-Shared reads can capture `H` for sessions registered before the query starts. A session registered later waits for a primary sample taken after its own barrier. A follower may serve other reads where allowed by the contract. Only the primary establishes the authoritative replay boundary. [PostgreSQL transaction visibility](https://www.postgresql.org/docs/17/transaction-iso.html).
+Active rooms share the primary head read on reconciliation. Each session also captures its initial replay boundary after its own registration barrier.
 
 ## Replay-to-live transition
 
-1. Fetch bounded keyset pages from PostgreSQL for the fixed range `C < seq <= H`, ordered by ascending `seq`. Retain `H` across page reads. Verify that each page starts at the expected sequence, advance only after each contiguous record is queued in the session's ordered writer, and continue until reaching `H`. Rows are immutable, so a paged replay does not need to hold a database snapshot open across socket writes.
-2. During replay, keep a bounded receive buffer of live discoveries keyed by sequence. Where memory is tight, retain only the highest discovered sequence and recover that range from PostgreSQL. Once replay reaches `H`, discard buffered duplicates at or below the writer's cursor. Deliver the contiguous buffered suffix, filling any gap from the primary. Sequence `n + 1` waits for `n` regardless of notification order.
-3. Serialize replay and live work through the same session writer so an event racing the transition is handled once at its proper position. A session is caught up through watermark `W` when all records through a confirmed primary watermark `W` have been sent in sequence and the client has applied them contiguously. Newer records can commit while this happens. Use whatever control exchange the contract supplies to convey the boundary.
-4. Route later discoveries to the same replay logic when a gap appears. Also reconcile the **tail** periodically with a primary high-water read for each active match per gateway. A lost final notification otherwise produces no visible sequence gap. Draw catch-up targets from the primary after Redis reconnects, process restarts and any period of degraded readiness. Share canonical pages and event encodings among clients that need the same range.
+1. Read immutable pages of up to 32 deliveries for `C < seq <= H`, verifying count and consecutive sequence on every page. Share overlapping identical requests and encoded pages between sockets on the same gateway. A gateway retains up to 32 encoded pages and allows up to 16 concurrent distinct page reads.
+2. While replay runs, retain the highest confirmed newer head as a single integer. After reaching `H`, the same writer delivers the contiguous suffix from PostgreSQL. It always reads from `lastSent + 1`, which deduplicates even when a later notice arrives first.
+3. Keep the session registered throughout. The writer checks its goal again after each page and on every room notification. There is no public control frame marking the handoff. The stream only emits `ball` application messages.
+4. Reconcile active match heads in a batched primary query every 350 ms, including if Redis remains unavailable. This finds a missing final notice when no later ball can reveal a gap. Redis re-subscription also triggers a new reconciliation pass.
 
-The client ignores deliveries at or below its last applied sequence, applies `lastApplied + 1`, and holds later deliveries in a bounded buffer while requesting repair or reconnecting. Update the checkpoint only once the score and lifecycle state reflect the new event. If a checkpoint is retained across page reloads, keep the matching state with it and recover from that known position. A lagging HTTP snapshot must not overwrite a newer applied score or skip events during reconnect. Unknown or failed recovery is a visible stale or error state.
+The client ignores a sequence at or below its checkpoint and applies `lastApplied + 1`. It closes on a gap and reconnects from the last applied sequence. A single Zustand update stores the score and its cursor together. The browser shows reconnecting or offline while keeping the latest known score visible. The cursor lasts for the mounted match view. A full reload bootstraps again over HTTP. [Browser connection](../apps/web/app/use-match-stream.ts).
 
 ## Lifecycle and backpressure
 
-- Use protocol ping/pong to detect stale sessions. Stagger heartbeats, retire sessions that exceed the configured grace period, and clean up replay, timer and subscription references on close. Retry recoverable disconnections with bounded exponential backoff and jitter. Restart against the same match on any healthy replica using the last applied cursor. [WebSocket transport and control frames](https://www.rfc-editor.org/rfc/rfc6455).
-- Apply limits to upgrade bursts and per-connection subscriptions, inbound messages, concurrent replays and database page work. Enforce a bounded ordered application queue and account for transport-buffered data. If a socket cannot keep up, stop adding work, close it using contract-compatible retry semantics and let it resume from its last applied cursor. A gateway send callback or Redis publication does not advance that client checkpoint. [ws transport API](https://github.com/websockets/ws/blob/master/doc/ws.md).
+- Use WebSocket ping/pong with a 25-second interval and staggered first ping. Terminate stale sessions and release subscriptions when their last socket closes. Browser reconnect delays use exponential backoff with jitter and cap at ten seconds. [WebSocket control frames](https://www.rfc-editor.org/rfc/rfc6455).
+- Allow one outstanding write and at most 64 KiB per socket including buffered transport bytes. Close a stalled writer or capacity-limited session with 1013. Bound inbound frames to 1 KiB and reject application writes on this public endpoint. A gateway's send callback advances only its local writer cursor. [ws transport API](https://github.com/websockets/ws/blob/master/doc/ws.md).
 - During a rolling release, remove a draining replica from new-upgrade admission, keep ready replicas available, and drain or reconnect clients with jitter. Keep the database, event sequences and protocol compatible across mixed versions. Replica affinity is optional for performance. Loss of an API or Redis instance must not lose a replay position or a committed event.
 - Run the scheduler independently of downstream consumers. On boot it reads persisted schedule and progress, continuing or rolling over using the same idempotent write path. Keep inbound users, external health checks and sockets independent of simulation startup.
 

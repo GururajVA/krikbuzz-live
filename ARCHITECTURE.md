@@ -2,7 +2,7 @@
 
 Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
-The implementation covers health and readiness, the BullMQ worker, authentication and roles, T20 simulation and scoring, historical HTTP replay, and a mobile score feed. The Redis relay, WebSocket, prediction and AI paths below describe the target design. [Verified implementation status](docs/PROGRESS.md).
+The implementation covers health and readiness, authentication and roles, autonomous T20 simulation, HTTP replay and public WebSocket delivery across API replicas. Prediction, AI and additional fan streams remain planned. [Verified implementation status](docs/PROGRESS.md).
 
 | Design area | Detailed reference |
 | --- | --- |
@@ -28,36 +28,37 @@ The implementation covers health and readiness, the BullMQ worker, authenticatio
 
 ```mermaid
 flowchart LR
-    Browser["Browser"] <-->|HTTPS and WSS| Edge["TLS ingress and load balancer"]
-    Edge --> Web["Next.js web"]
-    Edge <--> Gateway["Express API and ws replicas"]
-    Gateway <--> DB[("PostgreSQL")]
-    Simulator["Simulator"] -->|Delivery transaction| DB
-    DB -->|Committed outbox work| Relay["Relay"]
-    Relay --> Redis[("Redis pub/sub and BullMQ")]
-    Redis -->|Live updates| Gateway
-    Redis -->|Jobs| Workers["Background workers"]
-    Workers -->|Durable effects| DB
-    Workers -->|Grounded tasks| AI["Gemini or Groq"]
+    Browser["Fan browsers"] <-->|HTTPS and WSS| Edge["TLS ingress and load balancer"]
+    Edge -->|HTTPS| Web["Next.js web"]
+    Edge <-->|HTTP and /ws| API1["API and WS replica 1"]
+    Edge <-->|HTTP and /ws| API2["API and WS replica 2"]
+    Web -->|Initial score| API1
+    DB[("PostgreSQL primary")] -->|Committed head and ordered pages| API1
+    DB -->|Committed head and ordered pages| API2
+    Simulator["Simulator"] -->|Delivery, score and outbox transaction| DB
+    Relay["Outbox relay"] <-->|Claim and acknowledge| DB
+    Relay -->|Per-match sequence notice| Redis[("Redis pub/sub")]
+    Redis -->|Advisory wake-up| API1
+    Redis -->|Advisory wake-up| API2
 ```
 
 ## State transitions and real-time delivery
 
 1. On startup, the simulator reads the persisted schedule, current fixture, next due delivery and committed position. The same loop handles recovery and normal operation. The public match stays `demo`. Each cycle and innings gets a new immutable ID, and the match's ordered score stream continues across the boundary.
 2. Serialize competing writes per match. In one PostgreSQL transaction, verify the expected simulator position, reserve the next ordered event position, append the delivery under a unique logical key, update the projection and simulator state, and record the outbox intent. A deterministic reducer tracks legal balls separately from delivery attempts and derives scorecards and results from persisted cricket facts.
-3. Relay committed events asynchronously. Publication and job dispatch each track progress and retry with stable identities. Consumers can see work more than once. Unique keys and transactions ensure that retries produce one durable effect. Reconciliation can redeliver work after a relay crash or Redis restart.
-4. Before reading PostgreSQL's committed high-water mark, register the resuming session and buffer live notices. Send every missed event in ascending order, then drain the pending suffix through the same writer. Bounded periodic reconciliation also finds a lost last notification without waiting for another ball. Redis failures cannot remove committed history.
+3. The relay leases committed outbox rows, publishes advisory notices to Redis and acknowledges only published leases. An expired lease can repeat a notice. A gateway uses the notice to reconcile the PostgreSQL head for its subscribed match rooms.
+4. Register a resuming session before reading the committed high-water mark. Replay to that boundary and retain only the highest confirmed newer head during replay. One writer fetches and sends the contiguous missing suffix. Each gateway also batches PostgreSQL head checks every 350 ms for active rooms, including after Redis loss, so an unannounced final ball is still delivered.
 5. Take a shared lock on the prediction window for submission and an exclusive lock for the first attempted delivery and terminal transition. Check the deadline against the database clock after acquiring the lock. Enforce one vote per user and window, derive points from the terminal over facts and publish a ranking revision only after settlement is finalized.
 
 Atomic scorecard updates cost transaction time and per-match coordination. They give reads a consistent score through a known event cursor and prevent partial delivery writes. Redis fan-out keeps the live path fast while replay and reconciliation add bounded database work. Measure lock wait, delivery latency and replay load before changing this balance.
 
 ## Database design
 
-One stable match row owns the `demo` stream and next due time. Each cycle owns fixture-specific team and player snapshots. The seed creates the first cycle and roster under the match lock. The simulator assigns each innings a UUID and each delivery a contiguous sequence. It stores adjudicated delivery facts, an immutable event snapshot, innings and over projections, and the outbox pointer together. HTTP history reads through a captured head without truncation. The browser currently refreshes the latest score through HTTP. The planned per-over prediction keys and finalized settlements will govern submissions and leaderboard revisions. [Database ER diagram, constraints and indexes](docs/DATA_MODEL.md).
+One stable match row owns the `demo` stream and next due time. Each cycle owns fixture-specific team and player snapshots. The seed creates the first cycle and roster under the match lock. The simulator assigns each innings a UUID and each delivery a contiguous sequence. It stores adjudicated delivery facts, an immutable event snapshot, innings and over projections, and the outbox pointer together. HTTP history and native WebSocket replay read through a captured head and preserve every delivery. The browser obtains an HTTP bootstrap snapshot and resumes WebSocket updates from its sequence. [Database ER diagram, constraints and indexes](docs/DATA_MODEL.md).
 
 ## Scaling model
 
-Keep gateway instances disposable and use PostgreSQL as the authoritative replay source. Share Redis notices and group reconciliation by active match to bound duplicate database work. Scale the WebSocket tier for connection count and burst bandwidth, and scale the worker pools separately for queue age and provider quotas. Measure slow consumers and reconnect bursts before raising fan capacity. [Capacity estimates and verification plan](docs/CAPACITY.md).
+Gateway instances reuse one Redis subscriber each and reconcile all active match heads in one primary query per pass. Socket sessions share immutable encoded delivery pages, with a last-sent cursor and one pending write per socket. Replica affinity is optional. Provision separate budgets for the gateway fleet, PostgreSQL, Redis and background workers. The 100,000-fan model is a sizing estimate and requires staged testing. [Capacity estimates and verification plan](docs/CAPACITY.md).
 
 ## AI, security and mobile behavior
 

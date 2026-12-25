@@ -10,6 +10,9 @@
     "worker:start": "node --env-file-if-exists=../../.env --enable-source-maps dist/worker.js",
     "simulator:dev": "pnpm db:generate && tsx watch --env-file-if-exists=../../.env src/simulator.ts",
     "simulator:start": "node --env-file-if-exists=../../.env --enable-source-maps dist/simulator.js",
+    "relay:dev": "pnpm db:generate && tsx watch --env-file-if-exists=../../.env src/relay.ts",
+    "relay:start": "node --env-file-if-exists=../../.env --enable-source-maps dist/relay.js",
+    "load:ws": "tsx test-support/realtime-load.ts",
     "build": "pnpm db:generate && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",
@@ -28,6 +31,7 @@
     "ioredis": "^5.0.0",
     "jsonwebtoken": "^9.0.2",
     "pino": "^10.0.0",
+    "ws": "^8.23.4",
     "zod": "^4.0.0"
   },
   "devDependencies": {
@@ -35,6 +39,7 @@
     "@types/cors": "^2.8.0",
     "@types/express": "^5.0.0",
     "@types/jsonwebtoken": "^9.0.10",
+    "@types/ws": "^8.18.2",
     "prisma": "^7.0.0",
     "tsx": "^4.0.0"
   }

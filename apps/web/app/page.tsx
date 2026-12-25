@@ -2,7 +2,17 @@ import { AuthLinks } from './auth/auth-session';
 import { MatchScoreboard } from './match-scoreboard';
 import { MatchServiceStatus } from './match-service-status';
 
+export const dynamic = 'force-dynamic';
+
 export default function MatchCentrePage() {
+  const configured =
+    process.env.PUBLIC_WS_ORIGIN?.trim() ||
+    (process.env.NODE_ENV === 'development' ? 'ws://127.0.0.1:4000' : undefined);
+  const ws = configured ? URL.parse(configured) : null;
+  const wsOrigin =
+    ws && ['ws:', 'wss:'].includes(ws.protocol) && ws.href === `${ws.origin}/`
+      ? ws.origin
+      : undefined;
   return (
     <div className="site-shell">
       <header className="site-header">
@@ -33,7 +43,7 @@ export default function MatchCentrePage() {
               </h1>
             </div>
 
-            <MatchScoreboard />
+            <MatchScoreboard wsOrigin={wsOrigin} />
             <MatchServiceStatus />
           </div>
         </section>

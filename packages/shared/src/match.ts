@@ -4,6 +4,12 @@ export const INNINGS_BALL_LIMIT = 120;
 const count = z.number().int().nonnegative();
 const id = z.uuid();
 const date = z.iso.datetime();
+export const matchIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
+export const sequenceQuerySchema = z
+  .string()
+  .regex(/^(0|[1-9]\d{0,15})$/)
+  .transform(Number)
+  .refine(Number.isSafeInteger);
 export const teamSideSchema = z.enum(['HOME', 'AWAY']);
 export type TeamSide = z.infer<typeof teamSideSchema>;
 
@@ -109,6 +115,8 @@ export const ballEventSchema = z.object({
   result: matchResultSchema.nullable(),
 });
 export type BallEvent = z.infer<typeof ballEventSchema>;
+export const ballMessageSchema = ballEventSchema.extend({ type: z.literal('ball') });
+export type BallMessage = z.infer<typeof ballMessageSchema>;
 
 export const matchesResponseSchema = z.object({
   matches: z.array(

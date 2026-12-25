@@ -21,6 +21,7 @@ export default defineConfig({
         NODE_ENV: 'development',
         HOST: '127.0.0.1',
         PORT: '4100',
+        CORS_ORIGINS: webOrigin,
         ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}),
         ...(process.env.TEST_REDIS_URL ? { REDIS_URL: process.env.TEST_REDIS_URL } : {}),
       },
@@ -29,7 +30,7 @@ export default defineConfig({
     },
     {
       command: 'pnpm --filter @krikbuzz/web exec next start --hostname 127.0.0.1 --port 3100',
-      env: { API_ORIGIN: apiOrigin },
+      env: { API_ORIGIN: apiOrigin, PUBLIC_WS_ORIGIN: 'ws://127.0.0.1:4100' },
       url: webOrigin,
       reuseExistingServer: false,
     },

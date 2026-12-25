@@ -32,6 +32,10 @@ const positiveInteger = (minimum: number, maximum: number, fallback: number) =>
 const nodeEnvironment = z.enum(['development', 'test', 'production']).default('production');
 const redisUrl = z.string().refine((value) => hasProtocol(value, ['redis:', 'rediss:']));
 const databaseUrl = z.string().refine((value) => hasProtocol(value, ['postgres:', 'postgresql:']));
+const realtimePrefix = z
+  .string()
+  .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+  .default('krikbuzz');
 const logLevel = z
   .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
   .default('info');
@@ -43,6 +47,7 @@ const apiSchema = z
     PORT: positiveInteger(1, 65_535, 4000),
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
+    REALTIME_CHANNEL_PREFIX: realtimePrefix,
     JWT_SECRET: z.preprocess(
       (value) => (value === '' ? undefined : value),
       z.string().min(32).optional(),
@@ -104,4 +109,16 @@ export function readWorkerEnvironment(input: NodeJS.ProcessEnv = process.env) {
 
 export function readSimulatorEnvironment(input: NodeJS.ProcessEnv = process.env) {
   return parseEnvironment(z.object({ DATABASE_URL: databaseUrl, LOG_LEVEL: logLevel }), input);
+}
+
+export function readRelayEnvironment(input: NodeJS.ProcessEnv = process.env) {
+  return parseEnvironment(
+    z.object({
+      DATABASE_URL: databaseUrl,
+      REDIS_URL: redisUrl,
+      LOG_LEVEL: logLevel,
+      REALTIME_CHANNEL_PREFIX: realtimePrefix,
+    }),
+    input,
+  );
 }

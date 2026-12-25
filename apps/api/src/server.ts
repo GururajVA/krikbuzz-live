@@ -9,12 +9,14 @@ import { createLogger } from './platform/logger.js';
 import { createReadinessCheck } from './platform/readiness.js';
 import { closeRedisConnection, createRedisConnection } from './platform/redis.js';
 import { installShutdown } from './platform/shutdown.js';
+import { attachScoreGateway } from './realtime/gateway.js';
 
 async function start(): Promise<void> {
   const env = readEnvironment();
   const logger = createLogger('krikbuzz-api', env.LOG_LEVEL);
   const db = createDatabase(env.DATABASE_URL);
   const redis = createRedisConnection(env.REDIS_URL, 'api', logger);
+  const subscriber = createRedisConnection(env.REDIS_URL, 'subscriber', logger);
   const signingSecret = env.JWT_SECRET ?? randomBytes(32).toString('base64url');
   let shuttingDown = false;
 
@@ -30,9 +32,21 @@ async function start(): Promise<void> {
     matchesRouter: createMatchesRouter(db, signingSecret),
   });
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, app);
+  const gateway = attachScoreGateway(server, {
+    database: db,
+    subscriber,
+    prefix: env.REALTIME_CHANNEL_PREFIX,
+    logger,
+    origins: env.CORS_ORIGINS,
+  });
+  void subscriber.connect().catch(() => undefined);
 
   async function closeDependencies(): Promise<void> {
-    const results = await Promise.allSettled([db.$disconnect(), closeRedisConnection(redis)]);
+    const results = await Promise.allSettled([
+      db.$disconnect(),
+      closeRedisConnection(redis),
+      closeRedisConnection(subscriber),
+    ]);
     if (results.some((result) => result.status === 'rejected')) {
       throw new Error('A dependency did not shut down cleanly');
     }
@@ -41,9 +55,12 @@ async function start(): Promise<void> {
   installShutdown(logger, async () => {
     shuttingDown = true;
     try {
-      await new Promise<void>((resolve, reject) => {
-        server.close((error) => (error ? reject(error) : resolve()));
-      });
+      await Promise.all([
+        gateway.close(),
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+        }),
+      ]);
     } finally {
       await closeDependencies();
     }
@@ -52,7 +69,10 @@ async function start(): Promise<void> {
   server.on('error', (error: NodeJS.ErrnoException) => {
     logger.error({ code: error.code }, 'Could not listen for HTTP requests');
     process.exitCode = 1;
-    void closeDependencies().catch(() => logger.error('Could not close API dependencies'));
+    void gateway
+      .close()
+      .then(closeDependencies, closeDependencies)
+      .catch(() => logger.error('Could not close API dependencies'));
   });
   server.listen(env.PORT, env.HOST, () => logger.info({ port: env.PORT }, 'API listening'));
 }
