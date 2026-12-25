@@ -1,6 +1,6 @@
-# Cricket and provisional prediction rules
+# Cricket and prediction rules
 
-M2 implements the cricket subset below. The prediction rules are provisional and remain planned. Preserve any subsequently supplied competition rules and exact HTTP or WebSocket contract. See [requirements](REQUIREMENTS.md) and the [API contract](API_CONTRACT.md).
+M2 implements the cricket subset below. M4 establishes the prediction buckets, lock boundary and settlement rules. See [requirements](REQUIREMENTS.md) and the [API contract](API_CONTRACT.md).
 
 ## Match setup
 
@@ -39,23 +39,21 @@ Use integer run and legal-ball counts in calculations. Display `1.4` for ten leg
 
 ### Window and concurrent submission
 
-1. Give the upcoming-over window a cutoff before its first attempt. The planned prediction milestone must open the window during the previous over if a longer prediction interval is needed, so it preserves M2's delivery cadence. Store a fixed cutoff as a database timestamp when the window opens. Coordinate initial and rollover windows against the same rule once the prediction contract is settled.
-2. Authorize the user and validate the resolved cycle, innings, over and selected bucket. In the submission transaction, acquire `FOR SHARE` on the over row. An exact retry of the same authenticated user, immutable window and bucket returns the existing record without a write, even after the deadline. A different bucket for that user and window conflicts with the original choice.
-3. For a new entry, once the shared lock is acquired, compare database `clock_timestamp()` with the persisted cutoff. Require a live cycle and a window that is open, has zero attempts and satisfies `clock_timestamp() < cutoff`. Equality rejects. A client countdown is advisory. A unique constraint on user and window arbitrates concurrent same-user inserts. On a conflicting insert, read the committed record to distinguish an identical retry from a conflicting choice.
-4. The first attempted delivery and terminal over transitions take `FOR UPDATE` on the same over row. The first attempt marks it locked in the delivery transaction, even for a wide or no-ball. Shared submission locks allow independent users to submit concurrently while the exclusive transition coordinates with all of them. Keep transactions short. A missed cutoff during an outage stays missed when the simulator resumes. [PostgreSQL row locks](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-ROWS), [PostgreSQL current time functions](https://www.postgresql.org/docs/17/functions-datetime.html#FUNCTIONS-DATETIME-CURRENT).
+1. The first attempt of an over opens the following over's window in the same innings. With the two-second delivery schedule, an ordinary window opens at least 12 seconds before its first attempt, assuming the preceding over completes. The inaugural opener is seeded. The chase opener and the next match opener are advertised in advance, so an early innings finish does not shorten their windows to one delivery interval. The selectable previews are each the first eligible over of their upcoming innings. Simulation keeps its existing cadence.
+2. Authenticate the fan and validate the bucket and scope. `GET /predictions` supplies the window UUID. The client sends that UUID as a quoted `If-Match` value with the unchanged `{innings,over,bucket}` body. When the same numeric innings and over were advertised in an earlier cycle, an unbound request needs that ID to disambiguate. Preview selections also use the ID.
+3. The submission holds `FOR SHARE` on the prediction window. The simulator closes the same row in the transaction for the first attempt, including a wide or no-ball. The lock order decides the race. Fans can write concurrently before the simulator starts the over. The database's unique window and user pair allows only one choice and an open-window duplicate returns a conflict. [PostgreSQL row locks](https://www.postgresql.org/docs/17/explicit-locking.html#LOCKING-ROWS).
 
 ### Settlement and ranking
 
-| Bucket position | Completed over’s team runs |
+| Bucket | Completed over's team runs |
 | --- | --- |
-| 0 | 0–5 inclusive |
-| 1 | 6–10 inclusive |
-| 2 | 11–15 inclusive |
-| 3 | 16 or more |
+| `0-5` | 0–5 inclusive |
+| `6-10` | 6–10 inclusive |
+| `11+` | 11 or more |
 
-Sum committed team runs in the over, including all extras on all attempts, when its sixth legal delivery commits. The actual bucket is determined before settlement, including when that delivery finishes the innings or match. A correct bucket earns 10 points, an immediately adjacent bucket earns 5, and any other bucket earns 0. Adjacency follows bucket order and does not wrap. An innings ending with fewer than six legal deliveries in its last over voids that over’s predictions. A void produces no points and does not count as a settled prediction for ranking.
+Use the committed team runs including all extras on all attempts. The sixth legal ball seals a complete over even if the same ball ends the innings. Exact picks earn 10 points, adjacent picks earn 3 and other picks earn 0. If `6-10` is correct, both other buckets earn 3. An incomplete last over and any opened over that never starts are cancelled. A cancellation produces no points and is excluded from the settled count and accuracy.
 
-Settle each prediction once and publish ranking changes after commit. A cycle leaderboard contains users with at least one settled prediction in that cycle, including settled zero-point answers. It sums points across that cycle’s innings. Sort by points descending and use user UUID ascending for stable display order among equals. If rank is displayed, equal points share a rank and the next rank skips the occupied positions. History stays associated with its cycle across alias rollover.
+Settle each prediction once and publish after commit. Current-cycle standings include users with at least one scored prediction, including zero-point picks. Total points determine competition rank, so ties can appear as 1, 1, 3. User UUID ascending fixes display order within ties. Accuracy is the percentage of settled predictions that exactly matched, rounded to two decimal places. Picks and results remain attached to the original cycle across rollover.
 
 ## Deterministic simulation
 
@@ -79,7 +77,7 @@ Start the over with A on strike and B at the other end. C is next to bat. Each r
 | 8 | C runs three off the bat | 5 | 14 | B |
 | 9 | B runs one. Running and end-of-over changes cancel. | 6 | 15 | B |
 
-The 15 runs comprise A’s 1, B’s 5, C’s 3 and 6 extras. The bowler concedes 13 runs and takes one wicket. A, B and C face 3, 2 and 2 balls respectively. The over locks on attempt 1 and settles in bucket 2 after attempt 9. Bucket 2 scores 10, buckets 1 and 3 score 5, and bucket 0 scores 0.
+The 15 runs comprise A’s 1, B’s 5, C’s 3 and 6 extras. The bowler concedes 13 runs and takes one wicket. A, B and C face 3, 2 and 2 balls respectively. The over locks on attempt 1 and settles after attempt 9. A pick of `11+` earns 10 points, `6-10` earns 3 and `0-5` earns 0.
 
 | Case | Expected result |
 | --- | --- |
@@ -87,6 +85,6 @@ The 15 runs comprise A’s 1, B’s 5, C’s 3 and 6 extras. The bowler concedes
 | A is on strike, A and B complete one run off the bat and A is run out attempting a second before they cross. The over continues. | Count one batter run for A and one team wicket. A had moved to the non-striker end after the completed run. C enters there, B takes strike, and the bowler has no wicket credit. |
 | Chasing 151, the side is 150 for six with five legal balls in the current over. A wide is called. | Score 151 for six, win by four wickets and void the five-legal-ball over. If the winning run had been off the sixth legal ball, settle instead. |
 | Chasing 151, the side finishes at 150 after its 120th legal ball. | Record a tie and settle the last over. At 149 after the same ball, the defending side wins by one run. |
-| A valid window’s cutoff is 12:00:10.000 UTC. A new entry’s post-lock check is exactly 12:00:10.000. | Reject the new entry, even if the bowler has yet to deliver. At 12:00:09.999 an otherwise eligible entry can be accepted. |
-| A user picked 11–15 before cutoff and resends the same choice after settlement. | Return the previously committed prediction without a write. A different choice conflicts. A request pointing at an unopened future over cannot create a window. |
+| A fan submits while the first delivery is being committed. | If the fan obtains the shared window lock first, their choice is accepted. If the simulator locks the window first, the submission returns `PREDICTION_LOCKED`. |
+| A fan resends a choice for an open window. | Return `DUPLICATE_PREDICTION`. An unopened over cannot be created by a request. |
 | A new cycle begins under the stable alias. | Its two innings use new UUIDs, and its leaderboard starts without points from the previous cycle. Retry and replay use the original cycle identity. |

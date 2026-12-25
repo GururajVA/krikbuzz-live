@@ -5,9 +5,12 @@ import { createServer } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { leaderboardMessageSchema, predictionSettlementMessageSchema } from '@krikbuzz/shared';
 import WebSocket from 'ws';
 import { seedDemoFixture } from '../prisma/demo-fixture.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import type { Database } from '../src/platform/database.js';
+import { openStartingWindows } from '../src/predictions/windows.js';
 
 export function testServices() {
   const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -106,10 +109,14 @@ export function matchSocketUrl(port: number, matchId: string, since: number) {
 }
 
 type Receipt = { seq: number; at: number; bytes: number; matchId: string };
+type Update =
+  | ReturnType<typeof predictionSettlementMessageSchema.parse>
+  | ReturnType<typeof leaderboardMessageSchema.parse>;
 
 export function collect(url: string, options?: WebSocket.ClientOptions) {
   const socket = new WebSocket(url, { handshakeTimeout: 5_000, ...options });
   const messages: Receipt[] = [];
+  const updates: Update[] = [];
   const ready = once(socket, 'open');
   let invalid = 0;
   let code: number | undefined;
@@ -131,7 +138,11 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
         typeof ball.matchId === 'string'
       ) {
         messages.push({ seq: ball.seq, at, bytes: data.length, matchId: ball.matchId });
-      } else invalid++;
+      } else if (ball.type === 'prediction_settlement')
+        updates.push(predictionSettlementMessageSchema.parse(ball));
+      else if (ball.type === 'leaderboard_update')
+        updates.push(leaderboardMessageSchema.parse(ball));
+      else invalid++;
     } catch {
       invalid++;
     }
@@ -139,6 +150,7 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
   return {
     socket,
     messages,
+    updates,
     ready,
     closed,
     get invalid() {
@@ -148,6 +160,15 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
       return code;
     },
   };
+}
+
+export async function removeTestPredictions(tx: Prisma.TransactionClient, ids: string[]) {
+  const where = { matchId: { in: ids } };
+  await tx.predictionUpdate.deleteMany({ where });
+  await tx.predictionStream.deleteMany({ where });
+  await tx.predictionSettlement.deleteMany({ where: { prediction: { window: where } } });
+  await tx.prediction.deleteMany({ where: { window: where } });
+  await tx.predictionWindow.deleteMany({ where });
 }
 
 export async function createTestMatch(database: Database) {
@@ -185,11 +206,13 @@ export async function createTestMatch(database: Database) {
       },
     },
   });
+  await database.$transaction((tx) => openStartingWindows(tx, match.id, 1n));
 
   return {
     ...match,
     async remove() {
       await database.$transaction(async (tx) => {
+        await removeTestPredictions(tx, [match.id]);
         const cycles = { matchId: match.id };
         await tx.matchEventOutbox.deleteMany({ where: { matchId: match.id } });
         await tx.delivery.deleteMany({ where: { matchId: match.id } });

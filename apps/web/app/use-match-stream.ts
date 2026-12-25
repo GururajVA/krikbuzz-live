@@ -1,6 +1,11 @@
 'use client';
 
-import { ballMessageSchema, type BallEvent } from '@krikbuzz/shared';
+import {
+  ballMessageSchema,
+  leaderboardMessageSchema,
+  predictionSettlementMessageSchema,
+  type BallEvent,
+} from '@krikbuzz/shared';
 import { useEffect, useState } from 'react';
 import { createStore, useStore } from 'zustand';
 
@@ -12,9 +17,16 @@ export function useMatchStream(
   origin: string | undefined,
 ) {
   const [store] = useState(() =>
-    createStore<{ ball: BallEvent | null; status: StreamStatus }>(() => ({
+    createStore<{
+      ball: BallEvent | null;
+      status: StreamStatus;
+      predictionRevision: number;
+      connectionEpoch: number;
+    }>(() => ({
       ball: snapshot,
       status: 'connecting',
+      predictionRevision: 0,
+      connectionEpoch: 0,
     })),
   );
   const state = useStore(store);
@@ -64,12 +76,30 @@ export function useMatchStream(
         socket.onopen = () => {
           if (current !== socket) return;
           lastProgress = performance.now();
-          status('live');
+          store.setState((state) => ({
+            status: 'live',
+            connectionEpoch: state.connectionEpoch + 1,
+          }));
         };
         socket.onmessage = (message) => {
           if (current !== socket) return;
           try {
-            const ball = ballMessageSchema.parse(JSON.parse(String(message.data)));
+            const data: unknown = JSON.parse(String(message.data));
+            if (data && typeof data === 'object' && 'type' in data && data.type !== 'ball') {
+              const schema =
+                data.type === 'prediction_settlement'
+                  ? predictionSettlementMessageSchema
+                  : leaderboardMessageSchema;
+              const event = schema.parse(data);
+              if (
+                event.matchId === matchId &&
+                event.revision > store.getState().predictionRevision
+              ) {
+                store.setState({ predictionRevision: event.revision });
+              }
+              return;
+            }
+            const ball = ballMessageSchema.parse(data);
             const lastApplied = store.getState().ball?.seq ?? 0;
             if (ball.matchId !== matchId || ball.seq > lastApplied + 1) {
               socket.close();

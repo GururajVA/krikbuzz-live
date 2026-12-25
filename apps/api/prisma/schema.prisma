@@ -24,25 +24,28 @@ enum UserRole {
 }
 
 model User {
-  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email        String   @unique @db.VarChar(254)
-  name         String   @db.VarChar(100)
-  passwordHash String   @map("password_hash")
-  role         UserRole @default(fan)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id           String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String       @unique @db.VarChar(254)
+  name         String       @db.VarChar(100)
+  passwordHash String       @map("password_hash")
+  role         UserRole     @default(fan)
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  predictions  Prediction[]
 
   @@map("users")
 }
 
 model Match {
-  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  publicId         String       @unique @map("public_id")
-  currentEventSeq  BigInt       @default(0) @map("current_event_seq")
-  nextDeliveryAt   DateTime?    @map("next_delivery_at") @db.Timestamptz(6)
-  lastCycleOrdinal BigInt       @default(0) @map("last_cycle_ordinal")
-  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  cycles           MatchCycle[]
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  publicId          String             @unique @map("public_id")
+  currentEventSeq   BigInt             @default(0) @map("current_event_seq")
+  nextDeliveryAt    DateTime?          @map("next_delivery_at") @db.Timestamptz(6)
+  lastCycleOrdinal  BigInt             @default(0) @map("last_cycle_ordinal")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  cycles            MatchCycle[]
+  predictionWindows PredictionWindow[]
+  predictionStream  PredictionStream?
 
   @@map("matches")
 }
@@ -203,4 +206,76 @@ model MatchEventOutbox {
   @@id([matchId, seq])
   @@index([leaseToken])
   @@map("match_event_outbox")
+}
+
+enum PredictionWindowStatus {
+  open
+  locked
+  ready
+  cancel_pending
+  settled
+  void
+
+  @@map("prediction_window_status")
+}
+
+model PredictionWindow {
+  id          String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  matchId     String                 @map("match_id") @db.Uuid
+  cycle       BigInt
+  innings     Int                    @db.SmallInt
+  over        Int                    @db.SmallInt
+  status      PredictionWindowStatus @default(open)
+  runs        Int?
+  openedAt    DateTime               @default(now()) @map("opened_at") @db.Timestamptz(6)
+  lockedAt    DateTime?              @map("locked_at") @db.Timestamptz(6)
+  finalizedAt DateTime?              @map("finalized_at") @db.Timestamptz(6)
+  match       Match                  @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  predictions Prediction[]
+
+  @@unique([matchId, cycle, innings, over])
+  @@map("prediction_windows")
+}
+
+model Prediction {
+  id         String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  windowId   String                @map("window_id") @db.Uuid
+  userId     String                @map("user_id") @db.Uuid
+  bucket     String                @db.VarChar(4)
+  acceptedAt DateTime              @default(now()) @map("accepted_at") @db.Timestamptz(6)
+  window     PredictionWindow      @relation(fields: [windowId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  settlement PredictionSettlement?
+
+  @@unique([windowId, userId])
+  @@index([userId, acceptedAt])
+  @@map("predictions")
+}
+
+model PredictionSettlement {
+  predictionId String     @id @map("prediction_id") @db.Uuid
+  points       Int        @db.SmallInt
+  settledAt    DateTime   @default(now()) @map("settled_at") @db.Timestamptz(6)
+  prediction   Prediction @relation(fields: [predictionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("prediction_settlements")
+}
+
+model PredictionStream {
+  matchId  String             @id @map("match_id") @db.Uuid
+  revision BigInt             @default(0)
+  match    Match              @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  updates  PredictionUpdate[]
+
+  @@map("prediction_streams")
+}
+
+model PredictionUpdate {
+  matchId  String           @map("match_id") @db.Uuid
+  revision BigInt
+  event    Json
+  stream   PredictionStream @relation(fields: [matchId], references: [matchId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([matchId, revision])
+  @@map("prediction_updates")
 }

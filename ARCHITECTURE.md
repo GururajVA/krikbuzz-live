@@ -2,7 +2,7 @@
 
 Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
-The implementation covers health and readiness, authentication and roles, autonomous T20 simulation, HTTP replay and public WebSocket delivery across API replicas. Prediction, AI and additional fan streams remain planned. [Verified implementation status](docs/PROGRESS.md).
+The implementation covers health and readiness, authentication, autonomous T20 scoring, replicated WebSocket delivery, over predictions and live standings. AI, chat and extended fan features remain planned. [Verified implementation status](docs/PROGRESS.md).
 
 | Design area | Detailed reference |
 | --- | --- |
@@ -48,7 +48,26 @@ flowchart LR
 2. Serialize competing writes per match. In one PostgreSQL transaction, verify the expected simulator position, reserve the next ordered event position, append the delivery under a unique logical key, update the projection and simulator state, and record the outbox intent. A deterministic reducer tracks legal balls separately from delivery attempts and derives scorecards and results from persisted cricket facts.
 3. The relay leases committed outbox rows, publishes advisory notices to Redis and acknowledges only published leases. An expired lease can repeat a notice. A gateway uses the notice to reconcile the PostgreSQL head for its subscribed match rooms.
 4. Register a resuming session before reading the committed high-water mark. Replay to that boundary and retain only the highest confirmed newer head during replay. One writer fetches and sends the contiguous missing suffix. Each gateway also batches PostgreSQL head checks every 350 ms for active rooms, including after Redis loss, so an unannounced final ball is still delivered.
-5. Take a shared lock on the prediction window for submission and an exclusive lock for the first attempted delivery and terminal transition. Check the deadline against the database clock after acquiring the lock. Enforce one vote per user and window, derive points from the terminal over facts and publish a ranking revision only after settlement is finalized.
+5. Open the next prediction window during its predecessor over. Submissions take a shared lock on the row closed by the first attempted delivery. One unique key allows one pick per fan and window. The simulator records a complete total or cancellation intent with the final delivery. A background worker settles that intent and commits a separate prediction revision. API replicas reconcile it from PostgreSQL, including when Redis is down.
+
+```mermaid
+sequenceDiagram
+    participant F as Fan
+    participant A as API
+    participant P as PostgreSQL
+    participant S as Simulator
+    participant R as Settlement worker
+    participant G as WebSocket gateways
+    F->>A: Submit bucket with window ID
+    A->>P: Lock window FOR SHARE and insert unique pick
+    S->>P: Lock window on first attempted delivery
+    S->>P: Commit final total or cancellation with ball
+    R->>P: Claim window and commit outcomes and revision
+    R-->>G: Announce revision through Redis
+    G->>P: Read committed settlement revision
+    G-->>F: Settlement and leaderboard update
+    F->>A: Refresh standings from settled rows
+```
 
 Atomic scorecard updates cost transaction time and per-match coordination. They give reads a consistent score through a known event cursor and prevent partial delivery writes. Redis fan-out keeps the live path fast while replay and reconciliation add bounded database work. Measure lock wait, delivery latency and replay load before changing this balance.
 

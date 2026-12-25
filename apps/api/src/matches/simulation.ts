@@ -8,6 +8,7 @@ import {
 } from '@krikbuzz/shared';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { Database } from '../platform/database.js';
+import { recordPredictionBoundary } from '../predictions/windows.js';
 import { generateDelivery } from './generator.js';
 import { applyDelivery, inningsCard, matchResult, otherSide, startInnings } from './scoring.js';
 
@@ -153,7 +154,7 @@ export async function advanceMatch(
 
     const overEndedAt = state.endReason || ball.legalBallInOver === 6 ? now : null;
     const legal = Number(ball.kind === 'legal');
-    await tx.overState.upsert({
+    const overState = await tx.overState.upsert({
       where: { inningsId_number: { inningsId: innings.id, number: ball.over } },
       create: {
         inningsId: innings.id,
@@ -170,6 +171,18 @@ export async function advanceMatch(
         legalBalls: { increment: legal },
         runs: { increment: ball.runs },
       },
+      select: { runs: true },
+    });
+    await recordPredictionBoundary(tx, {
+      matchId: match.id,
+      cycle: cycle.ordinal,
+      innings: number,
+      over: ball.over,
+      runs: overState.runs,
+      firstAttempt: previous.recent.at(-1)?.over !== ball.over,
+      overComplete: ball.legalBallInOver === 6,
+      inningsEnded: state.endReason !== null,
+      now,
     });
 
     const seq = match.seq + 1n;

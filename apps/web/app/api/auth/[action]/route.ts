@@ -1,5 +1,6 @@
+import { readBoundedBody } from '../../bounded-body';
+
 export const runtime = 'nodejs';
-const maxRequestBytes = 32 * 1024;
 
 function error(status: number, code: string, message: string) {
   return Response.json(
@@ -28,28 +29,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       const url = new URL(apiOrigin);
       if (['http:', 'https:'].includes(url.protocol) && url.href === `${url.origin}/`) {
         // The fetch client needs a replayable body to receive an upstream 401.
-        const body = new Uint8Array(maxRequestBytes);
-        const reader = request.body?.getReader();
-        let bytes = 0;
-        if (reader) {
-          try {
-            for (;;) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              if (bytes + value.length > maxRequestBytes) {
-                await reader.cancel();
-                return error(413, 'BODY_TOO_LARGE', 'Request body is too large');
-              }
-              body.set(value, bytes);
-              bytes += value.length;
-            }
-          } finally {
-            reader.releaseLock();
-          }
-        }
+        const body = await readBoundedBody(request);
+        if (!body) return error(413, 'BODY_TOO_LARGE', 'Request body is too large');
         const upstream = await fetch(new URL(`/api/auth/${action}`, url), {
           method: 'POST',
-          body: body.subarray(0, bytes),
+          body,
           headers: { 'Content-Type': 'application/json' },
           cache: 'no-store',
           redirect: 'error',

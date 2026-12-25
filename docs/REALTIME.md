@@ -42,10 +42,14 @@ Active rooms share the primary head read on reconciliation. Each session also ca
 
 1. Read immutable pages of up to 32 deliveries for `C < seq <= H`, verifying count and consecutive sequence on every page. Share overlapping identical requests and encoded pages between sockets on the same gateway. A gateway retains up to 32 encoded pages and allows up to 16 concurrent distinct page reads.
 2. While replay runs, retain the highest confirmed newer head as a single integer. After reaching `H`, the same writer delivers the contiguous suffix from PostgreSQL. It always reads from `lastSent + 1`, which deduplicates even when a later notice arrives first.
-3. Keep the session registered throughout. The writer checks its goal again after each page and on every room notification. There is no public control frame marking the handoff. The stream only emits `ball` application messages.
+3. Keep the session registered throughout. The writer checks its goal again after each page and on every room notification. The handoff requires no public control message.
 4. Reconcile active match heads in a batched primary query every 350 ms, including if Redis remains unavailable. This finds a missing final notice when no later ball can reveal a gap. Redis re-subscription also triggers a new reconciliation pass.
 
 The client ignores a sequence at or below its checkpoint and applies `lastApplied + 1`. It closes on a gap and reconnects from the last applied sequence. A single Zustand update stores the score and its cursor together. The browser shows reconnecting or offline while keeping the latest known score visible. The cursor lasts for the mounted match view. A full reload bootstraps again over HTTP. [Browser connection](../apps/web/app/use-match-stream.ts).
+
+## Prediction and leaderboard notifications
+
+M4 adds `prediction_settlement` and `leaderboard_update` on the same match socket. These use an independent per-match `revision`. They leave ball `seq` and the `since` replay contract intact. The gateway reads both committed heads in its periodic reconciliation, so a missing notification still reaches active sockets. The ordered socket writer gives pending balls priority and then reads auxiliary revisions from PostgreSQL. It sends the latest auxiliary revision on join when one exists. The browser refreshes public standings and the fan's private reads on reconnect and when a newer revision arrives. Prediction messages carry no individual picks. [M4 API contract](API_CONTRACT.md#m4-predictions-and-leaderboard).
 
 ## Lifecycle and backpressure
 

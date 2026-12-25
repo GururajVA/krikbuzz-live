@@ -10,6 +10,7 @@ import { Router } from 'express';
 import { authenticate, requireRole } from '../auth/middleware.js';
 import { ApiError } from '../http/errors.js';
 import type { Database } from '../platform/database.js';
+import { createPredictionRouter } from '../predictions/router.js';
 import { readDeliveryPage } from './history.js';
 import { advanceMatch } from './simulation.js';
 
@@ -41,6 +42,7 @@ async function* ballHistory(database: Database, matchId: string, after: bigint, 
 
 export function createMatchesRouter(database: Database, signingSecret: string) {
   const router = Router();
+  router.use('/matches/:id', createPredictionRouter(database, signingSecret));
 
   router.get('/matches', async (_request, response) => {
     const records = await database.$transaction(

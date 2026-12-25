@@ -2,7 +2,7 @@
 
 ## Current status
 
-The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication and roles. M2 adds the simulator, scorecards and HTTP history. M3 and G1 add the relay, ordered socket replay, browser reconnect and horizontal delivery. The later sections mark planned prediction and AI behavior. [Progress](PROGRESS.md) records executed verification.
+The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication. M2 adds the simulator and scorecards. M3 and G1 add ordered WebSockets and horizontal delivery. M4 implements prediction windows and live standings. Later sections describe planned AI and engagement work. [Progress](PROGRESS.md) records executed verification.
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
@@ -61,7 +61,6 @@ The API defaults to loopback port 4000 and logs at `info`. Production configurat
 | --- | --- | --- |
 | Web match centre | Render mobile scorecard and engagement flows with TanStack Query server state and Zustand connection and UI state. | Load the initial scorecard, apply ordered live updates, resume from the last applied cursor, and surface pending, stale or failed views. |
 | Express API and WebSocket gateway | Enforce transport contracts, validate inputs and authorize each protected action or subscription. | Resolve the authenticated identity, read a consistent snapshot, register a subscription, replay missed events and hand off to live updates. |
-| Predictions and rankings | Enforce over windows and calculate results from committed match facts. | Validate and record an eligible prediction, close its window, settle it once and publish a committed leaderboard revision. |
 | AI and moderation workers | Run bounded Gemini or Groq tasks for moderation, commentary, answers and innings summaries. | Load the source facts, call the provider under task limits, validate evidence and persist the result or failure state. Publish only approved chat. |
 | Client extensions | Offer required push, offline scorecard and voice flows within browser capabilities. | Manage opt-in push subscriptions, display timestamped public cached scorecards and pass voice input through the supported match Q&A flow. |
 
@@ -90,7 +89,11 @@ A snapshot pairs the scorecard with the cursor from the same database view. `joi
 
 ### Prediction submission and settlement
 
-The API validates identity, authorization and the payload. In the write transaction it takes a shared lock on the same over row that simulation locks exclusively at its first attempt and end. Read the database wall clock after acquisition and reject a new prediction at or after cutoff. Unique `(over_id, user_id)` makes the choice immutable and an identical retry a no-write read. Settlement uses committed over facts and a unique settlement identity, so concurrent workers and retries cannot count a prediction twice. Publish the ranking revision only when the whole over is finalized.
+`recordPredictionBoundary` opens the upcoming over without delaying a ball. At its first attempted delivery the simulator updates the same window row that `submitPrediction` locks with `FOR SHARE`. The row lock orders the race, and the unique `(window_id, user_id)` key decides duplicate submissions. `If-Match` binds an advertised window UUID across innings and cycle rollover. [Simulator integration](../apps/api/src/predictions/windows.ts), [HTTP service](../apps/api/src/predictions/service.ts).
+
+`settleNextPredictionWindow` claims terminal work with `FOR UPDATE SKIP LOCKED`. It reads the frozen team total, inserts point awards in one statement and marks the window final. A separate revision row serializes public notification order in the same transaction. The relay publishes a Redis hint after commit. Gateways can recover the persisted notification even if Redis misses it. `readLeaderboard` aggregates only the current fixture's settled points with competition ranks. The browser uses revisions to refetch the current predictions and standings. [Settler](../apps/api/src/predictions/settlement.ts), [browser](../apps/web/app/prediction-panel.tsx).
+
+If a submission is rejected, check the window UUID and `prediction_windows.status` before retrying. A `ready` or `cancel_pending` backlog means the relay's settlement loop has work to process. Compare `predictions`, `prediction_settlements` and `prediction_updates` for a specific window when investigating a missing rank. The public leaderboard resets at cycle rollover while the previous cycle stays in the database.
 
 ### Grounded AI and private moderation
 
@@ -155,7 +158,7 @@ Use fixture, event cursor, prediction window or job identifiers to correlate evi
 | --- | --- |
 | Simulation stalls without viewers or after a restart | Check scheduler health, the next due fixture, the last committed delivery and database connectivity. Verify that the worker starts with the service and reuses the persisted position. Confirm autonomous progress from an external observer. |
 | Scorecard skips, repeats or appears stale | Compare the client's last applied cursor with the gateway replay boundary and database high-water mark. Inspect relay progress, Redis subscriber reconnects and buffer limits. Confirm that scorecard state converges after replay. |
-| A boundary prediction is rejected or a leaderboard entry repeats | Compare the persisted cutoff and window-close event with the server decision under the database lock. Check uniqueness, worker retries and the committed settlement. Use the browser countdown as a display diagnostic. |
+| A boundary prediction is rejected or a leaderboard entry repeats | Compare the window ID, its first attempted delivery and `locked_at`. Check uniqueness, finalization and the committed revision. |
 | Commentary stalls or chat stays pending | Inspect durable job state, queue depth, evidence validation and provider errors. Check quotas, configured cost limits and bounded retries. Verify that the score continues and pending chat remains private. |
 | A release breaks live connections or appears to lose data | Check external HTTPS and WebSocket access, restarts and migration status. Compare database identity and pre-release records against the deployed service. Use the documented recovery or rollback path after it exists. |
 | A private value appears in output | Isolate the affected path. Review secret injection, response and log redaction, and public repository checks. Rotate any credential that was exposed and verify the corrected path before release. |

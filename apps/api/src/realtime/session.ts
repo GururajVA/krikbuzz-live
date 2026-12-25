@@ -5,6 +5,7 @@ export function createScoreSession(
   socket: WebSocket,
   since: bigint,
   read: (after: bigint, through: bigint) => Promise<Frame[]>,
+  readPredictions: (after: bigint, through: bigint) => Promise<Frame[]>,
   remove: () => void,
   onReadError: () => void,
   heartbeatMs: number,
@@ -12,6 +13,8 @@ export function createScoreSession(
 ) {
   let cursor = since;
   let target = since;
+  let predictionCursor = 0n;
+  let predictionTarget = 0n;
   let replayThrough: bigint | undefined;
   let initialized = false;
   let pumping = false;
@@ -41,14 +44,18 @@ export function createScoreSession(
   async function pump() {
     pumping = true;
     try {
-      while (socket.readyState === WebSocket.OPEN && cursor < target) {
+      while (socket.readyState === WebSocket.OPEN && hasWork()) {
+        const balls = cursor < target;
         const through =
           replayThrough !== undefined && cursor < replayThrough ? replayThrough : target;
-        const frames = await read(cursor, through);
+        const frames = balls
+          ? await read(cursor, through)
+          : await readPredictions(predictionCursor, predictionTarget);
         for (const frame of frames) {
           if (socket.readyState !== WebSocket.OPEN) return;
           await send(frame);
-          cursor = frame.seq;
+          if (balls) cursor = frame.seq;
+          else predictionCursor = frame.seq;
         }
       }
     } catch (error) {
@@ -63,8 +70,12 @@ export function createScoreSession(
     }
   }
 
+  function hasWork() {
+    return cursor < target || predictionCursor < predictionTarget;
+  }
+
   function wake() {
-    if (initialized && !pumping && cursor < target && socket.readyState === WebSocket.OPEN) {
+    if (initialized && !pumping && hasWork() && socket.readyState === WebSocket.OPEN) {
       void pump();
     }
   }
@@ -81,16 +92,20 @@ export function createScoreSession(
 
   return {
     close,
-    notify(head: bigint) {
+    notify(head: bigint, revision: bigint) {
       if (head > target) target = head;
+      if (revision > predictionTarget) predictionTarget = revision;
       wake();
     },
-    begin(head: bigint) {
+    begin(head: bigint, revision: bigint) {
       if (since > head) {
         close(1008, 'Cursor ahead of committed match');
         return;
       }
       replayThrough = head;
+      // Send the latest auxiliary revision once on join. The browser also reloads its scoreboard reads.
+      predictionCursor = revision > 0n ? revision - 1n : 0n;
+      if (revision > predictionTarget) predictionTarget = revision;
       initialized = true;
       if (head > target) target = head;
       wake();

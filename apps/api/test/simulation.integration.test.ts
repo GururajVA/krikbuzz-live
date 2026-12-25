@@ -21,6 +21,7 @@ import { applyDelivery, startInnings } from '../src/matches/scoring.js';
 import { advanceMatch, DELIVERY_INTERVAL_MS } from '../src/matches/simulation.js';
 import { createDatabase } from '../src/platform/database.js';
 import { createLogger } from '../src/platform/logger.js';
+import { removeTestPredictions } from '../test-support/realtime.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 if (!databaseUrl)
@@ -51,6 +52,7 @@ beforeAll(async () => {
 afterAll(async () => {
   try {
     await database.$transaction(async (tx) => {
+      await removeTestPredictions(tx, fixtureIds);
       const cycles = await tx.matchCycle.findMany({
         where: { matchId: { in: fixtureIds } },
         select: { id: true },

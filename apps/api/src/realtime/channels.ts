@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
-export const noticeSchema = z.object({
-  version: z.literal(1),
-  seq: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-});
+const position = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+export const noticeSchema = z.union([
+  z.strictObject({ version: z.literal(1), seq: position }),
+  z.strictObject({ version: z.literal(1), predictionRevision: position }),
+]);
 
 export function scoreChannel(prefix: string, matchId: string) {
   return `${prefix}:v1:score:${matchId}`;

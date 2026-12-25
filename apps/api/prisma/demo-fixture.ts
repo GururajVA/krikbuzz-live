@@ -1,4 +1,5 @@
 import type { Database } from '../src/platform/database.js';
+import { openStartingWindows } from '../src/predictions/windows.js';
 
 const publicMatchId = 'demo';
 
@@ -107,6 +108,7 @@ export async function seedDemoFixture(database: Database): Promise<void> {
         where: { id: match.id },
         data: { lastCycleOrdinal: 1n },
       });
+      await openStartingWindows(transaction, match.id, 1n);
     },
     { maxWait: 10_000, timeout: 20_000 },
   );

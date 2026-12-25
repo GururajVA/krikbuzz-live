@@ -28,7 +28,7 @@ Dependencies flow from applications into `shared` and `config`. Within `apps/api
 | Matches | Stable public match lookup, cycle lifecycle metadata, roster and read snapshots | Resolves `demo` to a stable match aggregate and looks up a specific or current cycle. Reads authoritative projections at a consistent sequence. |
 | Scoring | Validated outcomes, innings state and scorecard reducer | The shared package defines wire schemas and overs and rate formatting. The API hosts the pure scorer and persists projections through the simulator's transaction. |
 | Simulation | Due-fixture selection, seeded generation, delivery commit, rollover and startup recovery | Owns the score-stream write transaction. Calls scoring, the over boundary transition and outbox ports. Independent of request traffic. |
-| Predictions and leaderboard | Window lookup, authenticated submissions, cutoff, settlement and ranking read model | Locks the same over row as the simulator. Consumes committed terminal-over work. The leaderboard derives durable points and signals new revisions. |
+| Predictions and leaderboard | Eligibility, authenticated submissions, first-attempt locking, settlement and standings | Accepts under a shared prediction-window lock and closes the window in the simulator transaction. The worker calculates points from the committed over total and publishes a separate revision. |
 | WebSockets | Upgrade policy, subscription router, bounded history handoff and outbound buffers | Reads PostgreSQL history through the match and replay ports. Uses Redis fan-out as a latency path. Client commands pass the same auth, validation and write use cases as HTTP where the contract permits. |
 | Chat | Posting limits, private pending moderation state, approved history and room publication | Shares the auth principal and queue infrastructure. Public chat order is independent of score order. |
 | AI | Provider adapter, moderation decisions, commentary, summaries and grounded Q&A | Reads versioned evidence via an allowlisted fact service. Stores bounded durable job status and validated outputs. No provider I/O on the score path. |
@@ -141,9 +141,9 @@ sequenceDiagram
 
 ## Prediction and leaderboard integrity
 
-The server binds the request to an immutable window in a specific cycle. Submissions use a shared row lock on the window. Opening, first-attempt locking and terminal transitions use an exclusive lock. Recheck the database clock after obtaining the shared lock, accept new writes only before the deadline while the window is open, and let uniqueness enforce one selection per user/window. Treat the same stored choice as an idempotent replay. No ball attempt, including a wide or no-ball, may leave a window open. If a client countdown differs from the server, the server response decides the outcome.
+The server binds the request to an immutable window in a specific cycle. Submissions use a shared lock on the window. The simulator closes the same row during the first attempt, including a wide or no-ball. Uniqueness enforces one selection per fan and window. The server advertises the upcoming over during its predecessor and prepares opening-over previews before innings and cycle transitions.
 
-Settle from committed terminal over facts and the recorded over policy version, with a unique settlement per eligible prediction. Void incomplete overs. Publish the leaderboard revision only once the over's settlement is finalized. Query ranks from finalized durable settlements in the cycle and share revision-cached views across viewers. The [prediction rules](CRICKET_RULES.md#over-predictions-and-ranking) give the provisional adjacent-bucket points, tie behavior and rollover rules.
+Settle from committed team totals and use the prediction ID as the unique settlement key. Cancel incomplete and unplayed overs. The worker commits points, finality and the auxiliary revision atomically. Gateways publish from that revision and the leaderboard query aggregates durable settlements in the current cycle. [Prediction rules](CRICKET_RULES.md#over-predictions-and-ranking).
 
 ## AI and user-facing failure paths
 

@@ -6,7 +6,7 @@ The foundation uses Next.js and TypeScript for the web shell, Express for the AP
 
 ## Project status
 
-The live demo runs continuous T20 matches between two fictional teams with 22 roster players. The scoreboard receives committed deliveries over WebSocket and recovers missed balls from PostgreSQL after reconnecting. It shows batting and bowling figures, chase rates, partnerships and results. Signup creates a fan account. [Project progress](docs/PROGRESS.md).
+The live demo runs continuous T20 matches between two fictional teams with 22 roster players. The scoreboard streams committed deliveries and recovers missed balls after reconnecting. Fans can predict runs in eligible overs and follow live standings. [Project progress](docs/PROGRESS.md).
 
 | Directory | Purpose |
 | --- | --- |
@@ -64,6 +64,10 @@ The command is idempotent for an existing admin email and rejects an email assig
 
 Connect to `/ws?matchId=demo&since=<last-applied-seq>` for the public ball stream. The browser opens this connection after its first score snapshot and reconnects automatically. For local host development the web process defaults to `ws://127.0.0.1:4000`. Set `PUBLIC_WS_ORIGIN` at web runtime if the public socket origin differs. In production, omit it to route same-origin `/ws` through the TLS ingress. [WebSocket contract](docs/API_CONTRACT.md#m3-websocket-score-stream).
 
+## Predictions and standings
+
+Log in as a fan, choose an eligible over, and predict `0-5`, `6-10` or `11+` runs. The first attempt locks the over, including a wide or no-ball. Completed overs award 10 points for an exact pick and 3 for an adjacent pick. Incomplete and unplayed overs cancel, and standings cover the current match cycle. The browser updates the leaderboard after each settlement over the existing WebSocket. [Prediction API](docs/API_CONTRACT.md#m4-predictions-and-leaderboard), [scoring rules](docs/CRICKET_RULES.md#over-predictions-and-ranking).
+
 ## Verification and runtime configuration
 
 ```sh
@@ -97,9 +101,9 @@ For the host build, supervise `pnpm start`, `pnpm worker:start`, `pnpm simulator
 - Submit a description with exactly three lines and no more than 600 characters total. Check this development draft against the deployed release before submitting.
 
 ```text
-Krikbuzz Live runs simulated T20 matches with live mobile scores, missed-ball recovery and fan accounts.
-Built with Next.js, Express, WebSockets, PostgreSQL, Prisma and Redis, with an autonomous simulator and durable outbox.
-Next, add over predictions and live rankings, then verify delivery in the hosted environment.
+Krikbuzz Live runs simulated T20 matches with live mobile scores, missed-ball recovery, over predictions and standings.
+Built with Next.js, Express, WebSockets, PostgreSQL, Prisma and Redis, with an autonomous simulator and durable scoring.
+Next, add grounded match commentary and moderated fan chat, then verify delivery in the hosted environment.
 ```
 
 The candidate should be able to explain each claim in the description and trace the implementation during the AI technical interview. Follow the competition's AI-assisted development and ownership rules. Report contributions and test results accurately.

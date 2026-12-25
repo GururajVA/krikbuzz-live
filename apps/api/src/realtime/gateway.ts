@@ -7,7 +7,7 @@ import { WebSocketServer } from 'ws';
 import type { readDeliveryPage } from '../matches/history.js';
 import type { Database } from '../platform/database.js';
 import { noticeSchema, scoreChannel } from './channels.js';
-import { createPageReader } from './pages.js';
+import { createPageReader, createPredictionPageReader } from './pages.js';
 import { createScoreSession } from './session.js';
 
 const maxConnections = 5_000;
@@ -21,6 +21,7 @@ type Room = {
   channel: string;
   sessions: Set<Session>;
   head: bigint;
+  revision: bigint;
   ready: Promise<unknown>;
 };
 type GatewayOptions = {
@@ -48,33 +49,45 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
   const pending = new Set<Room>();
   const upgrading = new Set<Duplex>();
   const page = createPageReader(database, options.readPage);
+  const predictions = createPredictionPageReader(database);
   let closed = false;
   let reconciling = false;
 
-  function advance(room: Room, head: bigint) {
-    if (head <= room.head) return;
-    room.head = head;
-    for (const session of room.sessions) session.notify(head);
+  const headFields = {
+    currentEventSeq: true,
+    predictionStream: { select: { revision: true } },
+  } as const;
+
+  function advance(room: Room, head: bigint, revision: bigint) {
+    if (head <= room.head && revision <= room.revision) return;
+    if (head > room.head) room.head = head;
+    if (revision > room.revision) room.revision = revision;
+    for (const session of room.sessions) session.notify(room.head, room.revision);
   }
 
   async function reconcile() {
     reconciling = true;
     try {
       while (!closed && pending.size) {
-        const reads = [...pending].map((room) => ({ room, previous: room.head }));
+        const reads = [...pending].map((room) => ({
+          room,
+          previous: room.head,
+          revision: room.revision,
+        }));
         pending.clear();
         const heads = await database.match.findMany({
           where: { id: { in: reads.map(({ room }) => room.id) } },
-          select: { id: true, currentEventSeq: true },
+          select: { id: true, ...headFields },
         });
-        const byId = new Map(heads.map((head) => [head.id, head.currentEventSeq]));
-        for (const { room, previous } of reads) {
+        const byId = new Map(heads.map((head) => [head.id, head]));
+        for (const { room, previous, revision } of reads) {
           if (rooms.get(room.id) !== room) continue;
           const head = byId.get(room.id);
-          if (head === undefined || head < previous) {
+          const predictionRevision = head?.predictionStream?.revision ?? 0n;
+          if (!head || head.currentEventSeq < previous || predictionRevision < revision) {
             logger.error({ matchId: room.id }, 'Committed score cursor regressed');
             for (const session of room.sessions) session.close(1011, 'Score history unavailable');
-          } else advance(room, head);
+          } else advance(room, head.currentEventSeq, predictionRevision);
         }
       }
     } catch {
@@ -101,7 +114,13 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
     if (!room || message.length > 160) return;
     try {
       const event = noticeSchema.safeParse(JSON.parse(message));
-      if (event.success && BigInt(event.data.seq) > room.head) refresh([room]);
+      if (
+        event.success &&
+        ('seq' in event.data
+          ? BigInt(event.data.seq) > room.head
+          : BigInt(event.data.predictionRevision) > room.revision)
+      )
+        refresh([room]);
     } catch {
       // A channel notice is advisory. Periodic primary reads recover its tail.
     }
@@ -111,7 +130,14 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
     const known = rooms.get(id);
     if (known) return known;
     const channel = scoreChannel(prefix, id);
-    const room: Room = { id, channel, head: 0n, sessions: new Set(), ready: Promise.resolve() };
+    const room: Room = {
+      id,
+      channel,
+      head: 0n,
+      revision: 0n,
+      sessions: new Set(),
+      ready: Promise.resolve(),
+    };
     rooms.set(id, room);
     channels.set(channel, room);
     if (subscriber.status === 'ready') room.ready = subscriber.subscribe(channel).catch(ignore);
@@ -128,21 +154,23 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
   async function join(room: Room, session: Session) {
     // Register before subscribing/capturing H. A durable head observed during replay is a bounded suffix buffer.
     room.sessions.add(session);
-    session.notify(room.head);
+    session.notify(room.head, room.revision);
     try {
       await room.ready;
       if (!room.sessions.has(session)) return;
       const previous = room.head;
+      const previousRevision = room.revision;
       const match = await database.match.findUnique({
         where: { id: room.id },
-        select: { currentEventSeq: true },
+        select: headFields,
       });
-      if (!match || match.currentEventSeq < previous) {
+      const revision = match?.predictionStream?.revision ?? 0n;
+      if (!match || match.currentEventSeq < previous || revision < previousRevision) {
         session.close(1011, 'Score history unavailable');
         return;
       }
-      session.begin(match.currentEventSeq);
-      advance(room, match.currentEventSeq);
+      session.begin(match.currentEventSeq, revision);
+      advance(room, match.currentEventSeq, revision);
     } catch {
       session.close(1011, 'Score stream temporarily unavailable');
     }
@@ -185,6 +213,7 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
           client,
           BigInt(since.data),
           (after, through) => page(room.id, after, through),
+          (after, through) => predictions(room.id, after, through),
           () => {
             room.sessions.delete(session);
             if (!room.sessions.size) {

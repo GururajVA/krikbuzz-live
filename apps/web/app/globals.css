@@ -205,6 +205,108 @@ body {
   box-shadow: 0 1.25rem 3rem -2rem #241f4299;
 }
 
+.match-engagement {
+  display: grid;
+  gap: 1rem;
+}
+
+.prediction-card {
+  padding: 0.9rem;
+  margin-block: 0.8rem;
+  border-radius: 0.8rem;
+  background: #eae6ef;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.prediction-card :is(h2, h3) {
+  font-size: 1.05rem;
+  font-weight: 750;
+}
+
+.prediction-target {
+  display: grid;
+  gap: 0.25rem;
+  margin-top: 0.6rem;
+  font-weight: 650;
+}
+
+.prediction-target select {
+  width: 100%;
+  min-height: 2.6rem;
+  padding-inline: 0.5rem;
+  border: 1px solid #7f758c;
+  border-radius: 0.45rem;
+  background: var(--chalk);
+}
+
+.prediction-detail,
+.prediction-history {
+  margin-block: 0.45rem;
+}
+
+.prediction-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-block: 0.4rem;
+}
+
+.prediction-options label {
+  display: inline-flex;
+  min-height: 2.65rem;
+  min-width: 3.4rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #7f758c;
+  border-radius: 0.45rem;
+  background: var(--chalk);
+  cursor: pointer;
+}
+
+.prediction-options label:has(:checked) {
+  background: #f9d798;
+}
+
+.prediction-card button {
+  min-height: 2.6rem;
+  border-radius: 0.45rem;
+  padding: 0.45rem 0.9rem;
+  background: var(--board);
+  color: var(--chalk);
+  font-weight: 700;
+}
+
+.prediction-card button:disabled {
+  opacity: 0.55;
+}
+
+.prediction-card a {
+  text-decoration: underline;
+}
+
+.prediction-history li {
+  margin-block: 0.25rem;
+}
+
+.leaderboard-card {
+  margin: 0;
+  padding: clamp(1rem, 3vw, 1.65rem);
+  background: var(--chalk);
+}
+
+.leaderboard-card .score-tables {
+  display: block;
+  overflow-x: auto;
+}
+
+.leaderboard-card th[scope='row'] {
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
 .scorecard,
 .score-empty {
   padding: clamp(1rem, 3vw, 1.65rem);

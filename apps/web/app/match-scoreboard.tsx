@@ -12,6 +12,7 @@ import {
   type TeamSide,
 } from '@krikbuzz/shared';
 import { useState } from 'react';
+import { Leaderboard, PredictionPanel, usePredictionRefresh } from './prediction-panel';
 import { useMatchStream, type StreamStatus } from './use-match-stream';
 
 const rate = (value: number | null) => (value === null ? '—' : value.toFixed(2));
@@ -43,6 +44,7 @@ function Scorecard({ match, status }: { match: MatchFeed; status: StreamStatus }
         <p role="status">
           {status === 'live' ? 'Waiting for the first delivery.' : connectionLabel[status]}
         </p>
+        <PredictionPanel matchId={match.id} />
       </div>
     );
 
@@ -121,6 +123,8 @@ function Scorecard({ match, status }: { match: MatchFeed; status: StreamStatus }
           <dd>{innings.number} of 2</dd>
         </div>
       </dl>
+
+      <PredictionPanel matchId={match.id} />
 
       <section aria-label="Recent deliveries" className="score-recent">
         <h3>Recent deliveries</h3>
@@ -223,8 +227,18 @@ function Scorecard({ match, status }: { match: MatchFeed; status: StreamStatus }
 }
 
 function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | undefined }) {
-  const { ball, status } = useMatchStream(match.id, match.latestBall, wsOrigin);
-  return <Scorecard match={{ ...match, latestBall: ball }} status={status} />;
+  const { ball, status, predictionRevision, connectionEpoch } = useMatchStream(
+    match.id,
+    match.latestBall,
+    wsOrigin,
+  );
+  usePredictionRefresh(match.id, ball, predictionRevision, connectionEpoch);
+  return (
+    <div className="match-engagement">
+      <Scorecard match={{ ...match, latestBall: ball }} status={status} />
+      <Leaderboard matchId={match.id} />
+    </div>
+  );
 }
 
 function MatchFeedContent({ wsOrigin }: { wsOrigin?: string | undefined }) {

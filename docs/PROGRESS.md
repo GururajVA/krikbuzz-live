@@ -101,10 +101,18 @@ The Windows host already had PostgreSQL listening on `5432`. The local Compose s
 
 The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequences 1–120, with zero missed, duplicate, late, invalid or out-of-order events and zero disconnected clients. All 120 outbox rows were acknowledged. The largest application message was 6,452 bytes. The 100,000-fan analysis is a sizing model awaiting staged deployment measurements. [Capacity plan](CAPACITY.md).
 
+## M4 complete — Over predictions and live leaderboard
+
+- Implemented fan-only prediction submissions, eligible over lookup, personal results and a public current-cycle leaderboard. The body stays `{innings,over,bucket}`. A quoted `If-Match` window ID distinguishes repeated coordinates and opening-over previews. [M4 API contract](API_CONTRACT.md#m4-predictions-and-leaderboard).
+- Opened ordinary windows during the preceding over and advertised first-over previews for innings changes and match rollover. The simulator's first attempted delivery shares a PostgreSQL lock with submission. Concurrent picks are unique and a wide or no-ball locks the over. [Cricket and prediction rules](CRICKET_RULES.md#over-predictions-and-ranking).
+- Added independent settlement work using committed over totals. Awards are 10, 3 or 0 points. Incomplete and unplayed overs cancel and are excluded from accuracy. A transaction writes final points and a revision together. WebSocket settlement and leaderboard updates reach both API replicas without consuming ball sequence numbers.
+- All 43 automated tests passed, comprising 15 unit, 22 integration and 6 browser tests. Verified first-delivery races, extras in actual totals, concurrent settlement, cancellation, duplicate picks, rollover and a real mobile prediction-to-leaderboard flow. Ran the migration on a clean database and on the existing 120-delivery benchmark database. The earlier 120 delivery rows remained present. Formatting, lint, strict type checking, build and Compose validation passed.
+- The full-cadence local regression delivered all 6,000 expected client-ball pairs for sequences 121–240 across two API processes and 50 clients. No missed, duplicate, late or out-of-order balls. Conservative commit-to-receipt p50 was 46.21 ms, p95 71.81 ms, p99 85.94 ms and maximum 132.74 ms. The largest observed interval between new deliveries was 2.017 seconds. This run used local services and real PostgreSQL and Redis.
+
 ## Pending
 
-- Incorporate the remaining authoritative API contract and rubric when provided. The health, authentication, match operations and public WebSocket delivery are implemented.
-- Continue with predictions, leaderboard and other fan features on their milestone instructions. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
+- Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions and standings are implemented.
+- Continue with AI, chat and other fan features on their milestone instructions. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 

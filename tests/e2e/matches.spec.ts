@@ -1,26 +1,32 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
+
+function startMatchProcess(role: 'simulator' | 'relay') {
+  const child = spawn(process.execPath, ['--env-file-if-exists=../../.env', `dist/${role}.js`], {
+    cwd: fileURLToPath(new URL('../../apps/api/', import.meta.url)),
+    env: {
+      ...process.env,
+      LOG_LEVEL: 'error',
+      ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}),
+      ...(process.env.TEST_REDIS_URL ? { REDIS_URL: process.env.TEST_REDIS_URL } : {}),
+    },
+    stdio: ['ignore', 'inherit', 'inherit'],
+  });
+  const exit = once(child, 'exit');
+  return async () => {
+    child.kill();
+    await exit;
+  };
+}
 
 test('the mobile scoreboard follows committed deliveries and reconnects from the visible score', async ({
   page,
   context,
 }) => {
-  const simulator = spawn(
-    process.execPath,
-    ['--env-file-if-exists=../../.env', 'dist/simulator.js'],
-    {
-      cwd: fileURLToPath(new URL('../../apps/api/', import.meta.url)),
-      env: {
-        ...process.env,
-        LOG_LEVEL: 'error',
-        ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}),
-      },
-      stdio: ['ignore', 'inherit', 'inherit'],
-    },
-  );
-  const exit = once(simulator, 'exit');
+  const stopSimulator = startMatchProcess('simulator');
   try {
     const cursors: number[] = [];
     page.on('websocket', (stream) => {
@@ -59,7 +65,37 @@ test('the mobile scoreboard follows committed deliveries and reconnects from the
     await expect.poll(sequence, { timeout: 8_000 }).toBeGreaterThan(last);
     await expect(scoreboard.getByText('Offline · last known score')).toHaveCount(0);
   } finally {
-    simulator.kill();
-    await exit;
+    await stopSimulator();
+  }
+});
+
+test('a mobile fan submits a prediction and sees their live leaderboard result', async ({
+  page,
+}) => {
+  test.setTimeout(50_000);
+  const suffix = randomUUID().slice(0, 8);
+  const name = `Match Fan ${suffix}`;
+  await page.goto('/signup');
+  await page.getByLabel('Name').fill(name);
+  await page.getByLabel('Email').fill(`match-${suffix}@example.com`);
+  await page.getByLabel('Password').fill('A new fan account password');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
+  await page.getByRole('link', { name: 'Krikbuzz Live' }).click();
+  const predictions = page.getByRole('region', { name: 'Over predictions' });
+  await expect(predictions.getByLabel('Eligible over')).toBeVisible();
+  await predictions.getByRole('radio', { name: '6-10' }).check();
+  await predictions.getByRole('button', { name: 'Predict', exact: true }).click();
+  await expect(predictions.getByText('Prediction accepted.')).toBeVisible();
+
+  const stop = [startMatchProcess('relay'), startMatchProcess('simulator')];
+  try {
+    const board = page.getByRole('region', { name: 'Leaderboard' });
+    await expect(board.getByRole('row', { name: new RegExp(name) })).toBeVisible({
+      timeout: 36_000,
+    });
+    await expect(board.getByRole('row', { name: new RegExp(name) })).toContainText(/0\/1|1\/1/);
+  } finally {
+    await Promise.all(stop.map((close) => close()));
   }
 });
