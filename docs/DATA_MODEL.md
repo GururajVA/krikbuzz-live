@@ -10,11 +10,24 @@ The [Prisma schema](../apps/api/prisma/schema.prisma) and [initial migration](..
 
 [`seedDemoFixture`](../apps/api/prisma/demo-fixture.ts) inserts `demo` if needed and locks its parent match row in the same transaction. If cycle or event counters indicate progress, or the match already owns a cycle, it preserves those records and their identities. First initialization creates cycle ordinal 1, two fictional teams with 11 players and five bowling-order slots each, and advances `last_cycle_ordinal` to 1. The rule version, generator version and seed are persisted for the later simulator. `current_event_seq` stays zero. The same transaction commits the fixture, roster snapshots and ordinal together, so competing seed processes can neither duplicate the fixture nor leave a partial roster.
 
-Scheduling fields, cycle results, innings, deliveries, match events, score projections, outbox, predictions and engagement are later work. The starter cycle represents persisted fixture data. The future simulator initializes its durable score lifecycle under the match lock before the first ball. Use the dedicated seed integration test for initial roster and retry assertions and consult progress for executed results. [Seed integration test](../apps/api/test/seed.integration.test.ts), [Progress](PROGRESS.md).
+The starter cycle represents persisted fixture data. The simulator initializes its first innings in the delivery transaction. Use the dedicated seed integration test for initial roster and retry assertions and consult progress for executed results. [Seed integration test](../apps/api/test/seed.integration.test.ts), [Progress](PROGRESS.md).
 
 ## Implemented authentication
 
 The [M1 migration](../apps/api/prisma/migrations/20261225010000_authentication/migration.sql) adds `users` with a UUID primary key, unique normalized email, name, bcrypt password digest, creation timestamp and a `fan` or `admin` role. Concurrent inserts use the unique email index to decide which signup succeeds. The `fan` role is the database default. The admin command inserts separately and rejects a conflicting fan account.
+
+## Implemented live scoring
+
+The [M2 migration](../apps/api/prisma/migrations/20261225020000_cricket_simulation/migration.sql) adds the match due time, cycle batting side and result, and four relations. The diagrams and tables after this section describe the longer-term model.
+
+| Relation | Current keys and purpose |
+| --- | --- |
+| `innings` | UUID primary key and unique cycle/number. Stores batting side, start/end times and JSON projection of the current scorecard. |
+| `over_states` | Primary key `(innings_id, number)`. Stores attempts, legal balls, runs and start/end times. The last over can close incomplete when the innings ends. |
+| `deliveries` | Primary key `(match_id, seq)`, unique `(innings_id, attempt)`, and composite foreign keys for cycle, innings, over and roster participants. Stores the canonical run, dismissal and participant facts as columns and an immutable JSON event snapshot for replay. |
+| `match_event_outbox` | One row per `(match_id, seq)`, constrained to the delivery, with creation time, nullable publication time and a pending index for the next real-time milestone. |
+
+The match row lock guards due-time evaluation, cycle and innings changes, contiguous cursor allocation, score state, over upsert, persisted facts and outbox insertion. The public cursor is a delivery integer in M2. The delivery snapshot includes innings and match transitions. The database bounds the cursor to the exact JSON number range, which covers roughly 570 million years at a two-second delivery cadence. The API captures a high-water position before streaming ordered chunks from the delivery primary key. The feed obtains its latest snapshot from a repeatable-read transaction. [Simulation transaction](../apps/api/src/matches/simulation.ts), [HTTP reads](../apps/api/src/matches/router.ts).
 
 ## Identity, time and scope
 

@@ -4,7 +4,7 @@ import type { Redis } from 'ioredis';
 import { ApiError } from '../http/errors.js';
 import type { Database } from '../platform/database.js';
 import { createAccounts } from './accounts.js';
-import { authenticate, requireRole, signAccessToken } from './middleware.js';
+import { signAccessToken } from './middleware.js';
 import { createAuthRateLimiter } from './rate-limit.js';
 
 export async function createAuthRouter(
@@ -45,10 +45,6 @@ export async function createAuthRouter(
     const user = await accounts.login(parsed.data);
     const body: AuthResponse = { token: signAccessToken(user.id, secret), user };
     response.status(200).json(body);
-  });
-
-  router.post('/matches/:id/simulate', authenticate(database, secret), requireRole('admin'), () => {
-    throw new ApiError(501, 'SIMULATION_NOT_IMPLEMENTED', 'Simulation is not available yet.');
   });
 
   return router;

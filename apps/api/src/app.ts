@@ -13,6 +13,7 @@ type AppOptions = {
   checkReadiness: CheckReadiness;
   isShuttingDown?: () => boolean;
   authRouter?: Router;
+  matchesRouter?: Router;
 };
 
 export function createApp({
@@ -21,6 +22,7 @@ export function createApp({
   checkReadiness,
   isShuttingDown,
   authRouter,
+  matchesRouter,
 }: AppOptions) {
   const app = express();
   const allowedOrigins = new Set(corsOrigins);
@@ -83,6 +85,7 @@ export function createApp({
   });
 
   if (authRouter) app.use('/api', authRouter);
+  if (matchesRouter) app.use('/api', matchesRouter);
 
   app.use((_request, _response, next) => {
     next(new ApiError(404, 'NOT_FOUND', 'Endpoint not found'));

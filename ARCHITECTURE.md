@@ -2,7 +2,7 @@
 
 Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
-The implemented foundation covers the Next.js shell, Express health and readiness, the PostgreSQL fixture and roster schema, and a Redis-backed BullMQ worker. The simulation, WebSocket, prediction and AI flows below describe the target design. [Verified implementation status](docs/PROGRESS.md).
+The implementation covers health and readiness, the BullMQ worker, authentication and roles, T20 simulation and scoring, historical HTTP replay, and a mobile score feed. The Redis relay, WebSocket, prediction and AI paths below describe the target design. [Verified implementation status](docs/PROGRESS.md).
 
 | Design area | Detailed reference |
 | --- | --- |
@@ -53,7 +53,7 @@ Atomic scorecard updates cost transaction time and per-match coordination. They 
 
 ## Database design
 
-The foundation keeps a stable match row for `demo`. Each cycle owns fixture-specific team and player snapshots. The seed creates the first cycle and its roster under the match lock, and a repeated seed preserves its identity and state. The target model adds immutable innings and delivery records, an ordered event stream with a transactional outbox, and per-over prediction windows. Unique user and window keys govern submissions, and finalized settlements drive leaderboard revisions. The data model distinguishes migrated tables from planned entities. [Database ER diagram, constraints and indexes](docs/DATA_MODEL.md).
+One stable match row owns the `demo` stream and next due time. Each cycle owns fixture-specific team and player snapshots. The seed creates the first cycle and roster under the match lock. The simulator assigns each innings a UUID and each delivery a contiguous sequence. It stores adjudicated delivery facts, an immutable event snapshot, innings and over projections, and the outbox pointer together. HTTP history reads through a captured head without truncation. The browser currently refreshes the latest score through HTTP. The planned per-over prediction keys and finalized settlements will govern submissions and leaderboard revisions. [Database ER diagram, constraints and indexes](docs/DATA_MODEL.md).
 
 ## Scaling model
 

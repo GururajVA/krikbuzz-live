@@ -38,6 +38,7 @@ model Match {
   id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   publicId         String       @unique @map("public_id")
   currentEventSeq  BigInt       @default(0) @map("current_event_seq")
+  nextDeliveryAt   DateTime?    @map("next_delivery_at") @db.Timestamptz(6)
   lastCycleOrdinal BigInt       @default(0) @map("last_cycle_ordinal")
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -55,8 +56,12 @@ model MatchCycle {
   seed             BigInt
   startedAt        DateTime    @default(now()) @map("started_at") @db.Timestamptz(6)
   endedAt          DateTime?   @map("ended_at") @db.Timestamptz(6)
+  firstBattingSide TeamSide    @default(HOME) @map("first_batting_side")
+  result           Json?
   match            Match       @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   teams            CycleTeam[]
+  innings          Innings[]
+  deliveries       Delivery[]
 
   @@unique([matchId, ordinal])
   @@unique([matchId, id])
@@ -97,18 +102,102 @@ model CycleTeam {
 }
 
 model CyclePlayer {
-  cycleId      String    @map("cycle_id") @db.Uuid
-  playerId     String    @map("player_id") @db.Uuid
+  cycleId      String     @map("cycle_id") @db.Uuid
+  playerId     String     @map("player_id") @db.Uuid
   side         TeamSide
-  displayName  String    @map("display_name")
-  battingOrder Int       @map("batting_order") @db.SmallInt
-  bowlingOrder Int?      @map("bowling_order") @db.SmallInt
-  team         CycleTeam @relation(fields: [cycleId, side], references: [cycleId, side], onDelete: Restrict, onUpdate: Restrict)
-  player       Player    @relation(fields: [playerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  displayName  String     @map("display_name")
+  battingOrder Int        @map("batting_order") @db.SmallInt
+  bowlingOrder Int?       @map("bowling_order") @db.SmallInt
+  team         CycleTeam  @relation(fields: [cycleId, side], references: [cycleId, side], onDelete: Restrict, onUpdate: Restrict)
+  player       Player     @relation(fields: [playerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  faced        Delivery[] @relation("Striker")
+  partnered    Delivery[] @relation("NonStriker")
+  bowled       Delivery[] @relation("Bowler")
+  dismissals   Delivery[] @relation("Dismissed")
+  fielded      Delivery[] @relation("Fielder")
 
   @@id([cycleId, playerId])
   @@unique([cycleId, side, battingOrder])
   @@unique([cycleId, side, bowlingOrder])
   @@index([playerId])
   @@map("cycle_players")
+}
+
+model Innings {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cycleId     String      @map("cycle_id") @db.Uuid
+  number      Int         @db.SmallInt
+  battingSide TeamSide    @map("batting_side")
+  state       Json
+  startedAt   DateTime    @map("started_at") @db.Timestamptz(6)
+  endedAt     DateTime?   @map("ended_at") @db.Timestamptz(6)
+  cycle       MatchCycle  @relation(fields: [cycleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  overs       OverState[]
+  deliveries  Delivery[]
+
+  @@unique([cycleId, number])
+  @@unique([cycleId, id])
+  @@map("innings")
+}
+
+model OverState {
+  inningsId  String     @map("innings_id") @db.Uuid
+  number     Int        @db.SmallInt
+  attempts   Int        @default(0)
+  legalBalls Int        @default(0) @map("legal_balls") @db.SmallInt
+  runs       Int        @default(0)
+  startedAt  DateTime   @map("started_at") @db.Timestamptz(6)
+  endedAt    DateTime?  @map("ended_at") @db.Timestamptz(6)
+  innings    Innings    @relation(fields: [inningsId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  deliveries Delivery[]
+
+  @@id([inningsId, number])
+  @@map("over_states")
+}
+
+model Delivery {
+  matchId       String            @map("match_id") @db.Uuid
+  seq           BigInt
+  cycleId       String            @map("cycle_id") @db.Uuid
+  inningsId     String            @map("innings_id") @db.Uuid
+  overNumber    Int               @map("over_number") @db.SmallInt
+  attempt       Int
+  kind          String            @db.VarChar(8)
+  runningRuns   Int               @map("running_runs") @db.SmallInt
+  runSource     String            @map("run_source") @db.VarChar(7)
+  boundary      Int               @db.SmallInt
+  strikerId     String            @map("striker_id") @db.Uuid
+  nonStrikerId  String            @map("non_striker_id") @db.Uuid
+  bowlerId      String            @map("bowler_id") @db.Uuid
+  dismissalKind String?           @map("dismissal_kind") @db.VarChar(7)
+  dismissedId   String?           @map("dismissed_id") @db.Uuid
+  fielderId     String?           @map("fielder_id") @db.Uuid
+  occurredAt    DateTime          @map("occurred_at") @db.Timestamptz(6)
+  event         Json
+  over          OverState         @relation(fields: [inningsId, overNumber], references: [inningsId, number], onDelete: Restrict, onUpdate: Restrict)
+  innings       Innings           @relation(fields: [cycleId, inningsId], references: [cycleId, id], onDelete: Restrict, onUpdate: Restrict)
+  cycle         MatchCycle        @relation(fields: [matchId, cycleId], references: [matchId, id], onDelete: Restrict, onUpdate: Restrict)
+  striker       CyclePlayer       @relation("Striker", fields: [cycleId, strikerId], references: [cycleId, playerId], onDelete: Restrict, onUpdate: Restrict)
+  nonStriker    CyclePlayer       @relation("NonStriker", fields: [cycleId, nonStrikerId], references: [cycleId, playerId], onDelete: Restrict, onUpdate: Restrict)
+  bowler        CyclePlayer       @relation("Bowler", fields: [cycleId, bowlerId], references: [cycleId, playerId], onDelete: Restrict, onUpdate: Restrict)
+  dismissed     CyclePlayer?      @relation("Dismissed", fields: [cycleId, dismissedId], references: [cycleId, playerId], onDelete: Restrict, onUpdate: Restrict)
+  fielder       CyclePlayer?      @relation("Fielder", fields: [cycleId, fielderId], references: [cycleId, playerId], onDelete: Restrict, onUpdate: Restrict)
+  outbox        MatchEventOutbox?
+
+  @@id([matchId, seq])
+  @@unique([inningsId, attempt])
+  @@index([cycleId, seq])
+  @@index([inningsId, overNumber])
+  @@map("deliveries")
+}
+
+model MatchEventOutbox {
+  matchId     String    @map("match_id") @db.Uuid
+  seq         BigInt
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  delivery    Delivery  @relation(fields: [matchId, seq], references: [matchId, seq], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([matchId, seq])
+  @@map("match_event_outbox")
 }

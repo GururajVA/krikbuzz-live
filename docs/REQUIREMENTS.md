@@ -2,13 +2,13 @@
 
 ## Source of truth
 
-The [original supplied brief](#original-problem-statement), [official submission addendum](#official-submission-requirements) and [technical design and acceptance requirements](#technical-design-and-acceptance-requirements) govern the project together. The identifiers below support traceability in the [test matrix](TEST_MATRIX.md). They carry no point values.
+The [original supplied brief](#original-problem-statement), [official submission addendum](#official-submission-requirements), [technical design and acceptance requirements](#technical-design-and-acceptance-requirements) and supplied milestone contracts govern the project together. The identifiers below support traceability in the [test matrix](TEST_MATRIX.md). They carry no point values.
 
 ## Confirmed product scope
 
 | ID | Requirement | Expected behavior from the brief |
 | --- | --- | --- |
-| R01 | Always-live match simulation | Cricket matches progress automatically and provide an ongoing live experience. |
+| R01 | Always-live match simulation | Cricket matches progress automatically without a browser. M2 requires at least one delivery every three seconds in healthy operation, a stable `demo` stream through T20 cycles and safe restart and concurrency handling. |
 | R02 | Accurate ball-by-ball scorecards | Match events and scorecards agree with the innings and the outcome of each delivery. |
 | R03 | Sub-second updates | Every connected client in the required 50-client evaluation receives each committed ball within 1 second over native WebSockets. |
 | R04 | Reconnection and missed-event recovery | A returning client receives every missed ball in ascending durable sequence and converges on authoritative match state. |
@@ -94,7 +94,7 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 | --- | --- | --- |
 | A01 | Exact HTTP and WebSocket contracts, including evaluator fixtures | [API contract](API_CONTRACT.md) records the missing fields. Public routes, payloads and protocol behavior depend on this input. Independent domain and infrastructure work can proceed in a later authorized phase. |
 | A02 | Official rubric, core/bonus allocation and good-to-have list | Prioritize correctness, recovery and concurrency, then engagement and AI. Plan push, offline and voice as explicitly requested scope whose rubric tier remains open. |
-| A03 | Exact fixture inputs, cadence, roster data and applicable exceptions | Use the [simplified T20 design](CRICKET_RULES.md) with seeded cycles and a deterministic test clock. Record the actual cadence and fixtures in evaluation runs. |
+| A03 | Official fixture inputs, roster data and applicable exceptions | M2 schedules every two seconds to meet its three-second delivery bound. Use the [simplified T20 design](CRICKET_RULES.md) with seeded cycles and a deterministic test clock. Record the actual cadence and fixtures in evaluation runs. |
 | A04 | Official prediction categories, points, tie-breaks, leaderboard scope and wire-level identity | Use the [provisional prediction rules](CRICKET_RULES.md#over-predictions-and-ranking) with an upcoming-over window, a shared/exclusive lock boundary and cycle-scoped ranking. The official policy and contract supersede defaults when supplied. |
 | A05 | Evaluator fixtures, socket protocol and any replay retention beyond the evaluation window | Enforce all-pair 50-client delivery, report max and percentiles, and compare complete ordered history against committed rows. Keep all score events queryable through evaluation. See [Real-time verification](REALTIME.md#acceptance-verification). |
 | A06 | Chat rules, access, retention and moderation verdicts | Plan per-match chat with authenticated posting, moderation before public display and explicit handling for delayed or unavailable verdicts. Confirm profiles, roles, categories, retention and appeals if required. |

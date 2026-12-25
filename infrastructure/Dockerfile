@@ -32,6 +32,10 @@ FROM runtime AS worker
 
 CMD ["node", "--enable-source-maps", "apps/api/dist/worker.js"]
 
+FROM runtime AS simulator
+
+CMD ["node", "--enable-source-maps", "apps/api/dist/simulator.js"]
+
 FROM runtime AS web
 
 WORKDIR /workspace/apps/web

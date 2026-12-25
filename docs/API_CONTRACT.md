@@ -2,7 +2,7 @@
 
 ## Status
 
-The health and M1 authentication operations below are specified and implemented. The remaining authoritative contract is pending. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and transports and requires exact contract preservation.
+The health, M1 authentication and M2 match operations below are implemented. The remaining authoritative contract is pending. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and transports and requires exact contract preservation.
 
 ## Foundation health operations
 
@@ -24,14 +24,26 @@ Emails are trimmed and lowercased. New passwords need at least 12 characters and
 
 Failures use `{"error":{"code":"...","message":"..."}}`. Malformed input returns 400, duplicate signup returns 409 and incorrect login credentials return the same 401 for unknown and known accounts. Redis admission limits each normalized email to 10 attempts and each source address to 100 attempts per operation in a 15-minute window. HTTP 429 carries `Retry-After`. An unavailable rate-limit store returns HTTP 503.
 
-Send the one-hour JWT as `Authorization: Bearer <token>`. `POST /api/matches/:id/simulate` returns HTTP 401 for missing or invalid tokens and HTTP 403 for a current fan. An authenticated admin reaches HTTP 501 `SIMULATION_NOT_IMPLEMENTED` until the simulator is implemented.
+Send the one-hour JWT as `Authorization: Bearer <token>`. `POST /api/matches/:id/simulate` returns HTTP 401 for missing or invalid tokens and HTTP 403 for a current fan.
+
+## M2 matches and deliveries
+
+| Operation | Behavior |
+| --- | --- |
+| `GET /api/matches` | HTTP 200 `{"matches":[...]}`. Each entry has the stable public `id`, a `cycleId`, `teams`, a `latestBall` snapshot, and `nextDeliveryAt`. `cycleId`, `latestBall` and `nextDeliveryAt` can be `null` before initialization. Team entries contain `id`, `name` and `side` (`HOME` or `AWAY`). |
+| `GET /api/matches/:id/balls?since=<seq>` | HTTP 200 `{"balls":[...]}`. `since` is an exclusive nonnegative integer cursor, defaulting to `0` when omitted. The response includes every committed ball through the head observed at request time, in strictly ascending `seq` order, across all innings and cycles. An up-to-date cursor returns `{"balls":[]}`. Unknown matches return 404. Invalid IDs or cursors, including repeated `since`, return 400. |
+| `POST /api/matches/:id/simulate` | Admin Bearer token required. No request body. Attempts one due delivery through the automatic simulator's transaction. Returns HTTP 200 `{"ball":{...},"nextDeliveryAt":"..."}` when it commits, or `{"ball":null,"nextDeliveryAt":"..."}` when another attempt has already claimed the current time slot. An unseeded match with no active cycle has `nextDeliveryAt:null`. Unknown matches return 404 to an authenticated admin. |
+
+Each ball includes `matchId`, exact integer `seq`, `cycleId`, `inningsId`, UTC `occurredAt`, the adjudicated `delivery`, a current `innings` summary, `firstInnings` during a chase, `scorecard` and `result`. The delivery records attempt ordinal, over and six-ball position, striker, non-striker, bowler, runs and extras, boundary, dismissal and free-hit status. The scorecard includes batter and bowler figures, partnerships, recent deliveries, target, and nullable current and required rates. The full payload is defined by the [shared schemas](../packages/shared/src/match.ts). On the wire, `seq` is a JSON number constrained to JavaScript's exact integer range. PostgreSQL and the query range use `bigint` internally. The outbox keeps the same sequence as the historical record.
+
+The browser polls its same-origin `GET /api/matches` bridge once per second while active. During an outage it keeps the last successful score and labels it delayed. WebSocket transport and the 50-client acceptance check remain in the real-time milestone.
 
 This inventory defines what to locate in the source specification. Capability names are descriptions of user operations. The source will determine which operations are exposed and how they are transported.
 
 | Area | Capabilities named or implied by the brief | Exact details needed |
 | --- | --- | --- |
 | Account and authentication | M1 signup, login and Bearer roles | Later account actions and WebSocket credential transport |
-| Matches and scorecards | Discover simulated matches and read current or historical scorecards and deliveries | Methods and paths, filters, match identifiers, paging or cursors, scorecard and delivery schemas, status values |
+| Matches and scorecards | M2 listing, historical deliveries and manual due-ball command | Additional filters, archive views or contract fields where prescribed |
 | WebSocket updates and recovery | Receive live events, reconnect and recover missed data | Upgrade URL, origin and auth rules, subscription messages, event names and payloads, cursor scope and encoding, ordering, heartbeats, close codes, replay limits and resync behavior |
 | Predictions | See over windows, submit a prediction and observe the outcome | Methods and paths, payload and response schemas, cutoff semantics, duplicate or edit behavior, validation errors, outcomes and points |
 | Leaderboards | Read standings and receive live changes | Required scope, fields, tie-breaking, pagination, revision handling and live event format |

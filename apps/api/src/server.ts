@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { createAuthRouter } from './auth/router.js';
+import { createMatchesRouter } from './matches/router.js';
 import { createDatabase } from './platform/database.js';
 import { readEnvironment } from './platform/env.js';
 import { createLogger } from './platform/logger.js';
@@ -26,6 +27,7 @@ async function start(): Promise<void> {
     ),
     isShuttingDown: () => shuttingDown,
     authRouter: await createAuthRouter(db, redis, signingSecret),
+    matchesRouter: createMatchesRouter(db, signingSecret),
   });
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, app);
 

@@ -102,6 +102,21 @@ services:
     init: true
     restart: unless-stopped
 
+  simulator:
+    build:
+      <<: *app-build
+      target: simulator
+    environment:
+      DATABASE_URL: postgresql://krikbuzz:krikbuzz_local_only@postgres:5432/krikbuzz?schema=public
+      LOG_LEVEL: info
+    depends_on:
+      postgres:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+    init: true
+    restart: unless-stopped
+
   web:
     build:
       <<: *app-build

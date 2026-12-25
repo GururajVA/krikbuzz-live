@@ -31,6 +31,7 @@ const positiveInteger = (minimum: number, maximum: number, fallback: number) =>
 
 const nodeEnvironment = z.enum(['development', 'test', 'production']).default('production');
 const redisUrl = z.string().refine((value) => hasProtocol(value, ['redis:', 'rediss:']));
+const databaseUrl = z.string().refine((value) => hasProtocol(value, ['postgres:', 'postgresql:']));
 const logLevel = z
   .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
   .default('info');
@@ -40,7 +41,7 @@ const apiSchema = z
     NODE_ENV: nodeEnvironment,
     HOST: z.string().trim().min(1).default('127.0.0.1'),
     PORT: positiveInteger(1, 65_535, 4000),
-    DATABASE_URL: z.string().refine((value) => hasProtocol(value, ['postgres:', 'postgresql:'])),
+    DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
     JWT_SECRET: z.preprocess(
       (value) => (value === '' ? undefined : value),
@@ -99,4 +100,8 @@ export function readEnvironment(input: NodeJS.ProcessEnv = process.env) {
 
 export function readWorkerEnvironment(input: NodeJS.ProcessEnv = process.env) {
   return parseEnvironment(workerSchema, input);
+}
+
+export function readSimulatorEnvironment(input: NodeJS.ProcessEnv = process.env) {
+  return parseEnvironment(z.object({ DATABASE_URL: databaseUrl, LOG_LEVEL: logLevel }), input);
 }

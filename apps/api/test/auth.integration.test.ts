@@ -6,6 +6,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createApp } from '../src/app.js';
 import { createAuthRouter } from '../src/auth/router.js';
+import { createMatchesRouter } from '../src/matches/router.js';
 import { createDatabase } from '../src/platform/database.js';
 import { createLogger } from '../src/platform/logger.js';
 import { closeRedisConnection, createRedisConnection } from '../src/platform/redis.js';
@@ -25,7 +26,7 @@ const password = 'A match day test passphrase';
 const invalidCredentials = {
   error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password.' },
 };
-const endpoint = '/api/matches/demo/simulate';
+const endpoint = `/api/matches/${prefix}/simulate`;
 let app: ReturnType<typeof createApp>;
 
 function sample(name: string) {
@@ -43,6 +44,7 @@ beforeAll(async () => {
     corsOrigins: [],
     checkReadiness: async () => ({ postgres: 'ok', redis: 'ok' }),
     authRouter: await createAuthRouter(database, redis, secret, prefix),
+    matchesRouter: createMatchesRouter(database, secret),
   });
 });
 
@@ -157,8 +159,8 @@ test('rejects public role escalation and allows only current administrators to r
   await request(app)
     .post(endpoint)
     .set('Authorization', `Bearer ${admin.token}`)
-    .expect(501, {
-      error: { code: 'SIMULATION_NOT_IMPLEMENTED', message: 'Simulation is not available yet.' },
+    .expect(404, {
+      error: { code: 'MATCH_NOT_FOUND', message: 'Match not found.' },
     });
   await database.user.update({ where: { id: user.id }, data: { role: 'fan' } });
   await request(app).post(endpoint).set('Authorization', `Bearer ${admin.token}`).expect(403);

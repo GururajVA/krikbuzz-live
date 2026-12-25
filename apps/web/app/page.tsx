@@ -1,4 +1,5 @@
 import { AuthLinks } from './auth/auth-session';
+import { MatchScoreboard } from './match-scoreboard';
 import { MatchServiceStatus } from './match-service-status';
 
 export default function MatchCentrePage() {
@@ -24,17 +25,15 @@ export default function MatchCentrePage() {
             </div>
           </div>
 
-          <div className="relative flex min-h-[27rem] flex-col justify-between gap-10 p-6 sm:p-10 lg:p-12">
+          <div className="relative flex flex-col gap-7 p-5 sm:p-10 lg:p-12">
             <div>
               <p className="match-label">Demo cricket</p>
               <h1 id="match-centre-heading" className="match-title">
                 Match centre
               </h1>
-              <p className="match-description">
-                Scores will appear when the first simulated match starts.
-              </p>
             </div>
 
+            <MatchScoreboard />
             <MatchServiceStatus />
           </div>
         </section>

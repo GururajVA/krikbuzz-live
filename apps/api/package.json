@@ -8,6 +8,8 @@
     "start": "node --env-file-if-exists=../../.env --enable-source-maps dist/server.js",
     "worker:dev": "tsx watch --env-file-if-exists=../../.env src/worker.ts",
     "worker:start": "node --env-file-if-exists=../../.env --enable-source-maps dist/worker.js",
+    "simulator:dev": "pnpm db:generate && tsx watch --env-file-if-exists=../../.env src/simulator.ts",
+    "simulator:start": "node --env-file-if-exists=../../.env --enable-source-maps dist/simulator.js",
     "build": "pnpm db:generate && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",

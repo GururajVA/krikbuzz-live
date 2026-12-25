@@ -2,7 +2,7 @@
 
 ## Current status
 
-The foundation contains a Next.js match-centre shell, an Express API, PostgreSQL fixture data through Prisma, Redis connections, and a standalone BullMQ worker for foundation probes. M1 adds account signup and login, server-enforced roles and admin provisioning. The application still awaits scheduled simulation, innings and scoring, WebSocket replay, predictions, chat and AI. The later sections describe those planned paths. [Progress](PROGRESS.md) records executed verification.
+The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds account signup, login and roles. M2 adds the dedicated simulator, scorecards, ordered HTTP history and the live match feed. The later sections mark planned WebSocket, prediction and AI behavior. [Progress](PROGRESS.md) records executed verification.
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
@@ -17,7 +17,7 @@ The current workspace shares the health schema and demo ID through [shared code]
 | Infrastructure clients | `createDatabase` creates a Prisma client with the PostgreSQL adapter. `createRedisConnection` distinguishes API, producer and worker retry settings. `createReadinessCheck` combines independent PostgreSQL and Redis checks. [Database client](../apps/api/src/platform/database.ts), [Redis client](../apps/api/src/platform/redis.ts), [readiness checks](../apps/api/src/platform/readiness.ts). |
 | Fixture and migration | Prisma config and schema resolve the migration and seed. `seedDemoFixture` locks the match and creates the roster once in one transaction. The declared demo ID stays stable; the seed leaves previously stored cycles, rosters and event counters intact. [Data model](DATA_MODEL.md#implemented-foundation), [Prisma configuration](../apps/api/prisma.config.ts), [fixture seed](../apps/api/prisma/demo-fixture.ts). |
 | BullMQ foundation | `createFoundationQueue` and `createFoundationWorker` share the `foundation` queue name and configured prefix. The standalone worker accepts `health-probe` jobs with a UUID correlation ID and returns that ID with an `ok` status. The integration producer submits a probe. Match scheduling and durable domain-job recovery are planned separately. [Queue](../apps/api/src/platform/queue.ts), [integration suite](../tests/integration/foundation.test.ts). |
-| Web shell and API bridge | The mobile match centre shows an empty scorecard and loading, reachable and unavailable API states. The browser calls a same-origin server route, which reads server-only `API_ORIGIN`, calls the API liveness endpoint with a three-second timeout, validates the response shape and avoids caching. [Match centre](../apps/web/app/page.tsx), [status component](../apps/web/app/match-service-status.tsx), [health bridge](../apps/web/app/api/health/route.ts). |
+| Health bridge | The browser calls a same-origin route, which reads server-only `API_ORIGIN`, requests liveness with a three-second timeout, validates the response and avoids caching. [Match centre](../apps/web/app/page.tsx), [status component](../apps/web/app/match-service-status.tsx), [health bridge](../apps/web/app/api/health/route.ts). |
 
 ### Local startup and service checks
 
@@ -27,7 +27,7 @@ In Compose the API, worker and web containers start directly with Node. Compose 
 
 ### M1 authentication
 
-The shared schemas validate the exact login and signup inputs. The API creates a fan explicitly, while PostgreSQL enforces a unique normalized email. Login compares against a dummy bcrypt digest on unknown emails and returns the same credentials error. The JWT contains a user ID; authentication verifies the signature, issuer, audience and expiry and reads the current role from PostgreSQL. The role middleware protects the simulation placeholder. [Shared schemas](../packages/shared/src/index.ts), [accounts](../apps/api/src/auth/accounts.ts), [middleware](../apps/api/src/auth/middleware.ts).
+The shared schemas validate the exact login and signup inputs. The API creates a fan explicitly, while PostgreSQL enforces a unique normalized email. Login compares against a dummy bcrypt digest on unknown emails and returns the same credentials error. The JWT contains a user ID. Authentication verifies the signature, issuer, audience and expiry and reads the current role from PostgreSQL. The role middleware protects the manual simulation command. [Shared schemas](../packages/shared/src/index.ts), [accounts](../apps/api/src/auth/accounts.ts), [middleware](../apps/api/src/auth/middleware.ts).
 
 Redis uses an atomic fixed-window counter per operation, source address and normalized email. The API HMACs rate-limit identifiers, fails closed on store errors and does not trust client-provided forwarding headers. Requests from a shared reverse proxy also share its source-address budget. The per-email budget still applies independently. [Admission limiter](../apps/api/src/auth/rate-limit.ts).
 
@@ -35,14 +35,23 @@ The administrator command uses environment input and the same password policy. A
 
 The API defaults to loopback port 4000 and logs at `info`. Production configuration requires PostgreSQL and Redis URLs and a `JWT_SECRET` of at least 32 characters. Give all API replicas the same signing secret so tokens and rate-limit buckets work across replicas. Production CORS starts with an empty allowlist and takes explicit HTTPS origins. Set `API_ORIGIN` for the web runtime, and give producers and workers the same `QUEUE_PREFIX`. The default queue prefix is `krikbuzz` and worker concurrency is 2, configurable from 1 to 64. Supply production secrets through the hosting environment. [Environment validation](../apps/api/src/platform/env.ts).
 
+### M2 simulator and score feed
+
+| Module | Responsibility and entry points |
+| --- | --- |
+| Simulator entry point | `run` starts on boot, invokes `advanceMatch` for `demo` and sleeps until the next poll. It retries failures against the database. On shutdown it cancels the sleep, waits for in-flight work and disconnects. It consumes neither Redis nor model credentials. [Simulator](../apps/api/src/simulator.ts). |
+| Transaction and rollover | `advanceMatch` locks the match row, checks due time against the PostgreSQL clock and writes one attempt. `rollOver` copies fixture roster references into a new cycle and switches the first batting side. [Simulation](../apps/api/src/matches/simulation.ts). |
+| Cricket rules | `startInnings` initializes the roster state. `applyDelivery` adjudicates a winning attempt, applies run and strike changes, records wickets, and evaluates completion. `inningsCard` calculates presentation rates and `matchResult` determines the winner or tie. `generateDelivery` selects weighted outcomes from the cycle seed and attempt identity. [Scoring](../apps/api/src/matches/scoring.ts), [generator](../apps/api/src/matches/generator.ts). |
+| Feed and history | `createMatchesRouter` returns a repeatable-read scoreboard snapshot, serves admin-only manual simulation and uses `ballHistory` to stream every delivery above the cursor through a pinned head. [Routes](../apps/api/src/matches/router.ts), [wire schemas](../packages/shared/src/match.ts). |
+| Mobile scoreboard | `MatchScoreboard` polls a validated same-origin feed through TanStack Query. It keeps the last successful snapshot visible during connection failures and marks updates delayed when the stream stalls. [Scoreboard](../apps/web/app/match-scoreboard.tsx), [bridge](../apps/web/app/api/matches/route.ts). |
+
 ### Planned domain modules
 
 | Module | Responsibility | Planned operations |
 | --- | --- | --- |
 | Web match centre | Render mobile scorecard and engagement flows with TanStack Query server state and Zustand connection and UI state. | Load the initial scorecard, apply ordered live updates, resume from the last applied cursor, and surface pending, stale or failed views. |
 | Express API and WebSocket gateway | Enforce transport contracts, validate inputs and authorize each protected action or subscription. | Resolve the authenticated identity, read a consistent snapshot, register a subscription, replay missed events and hand off to live updates. |
-| Cricket rules and simulator | Advance persisted fixtures independently of visitors and calculate match outcomes. | Select the next due delivery, reduce it into score and innings state, commit the delivery and roll over to the next fixture. |
-| Persistence and outbox relay | Store authoritative match events and domain writes in PostgreSQL and publish or schedule work after commit. | Append and project atomically, claim pending work, retry each destination independently and reconcile incomplete work after restart. |
+| Outbox relay | Publish committed PostgreSQL delivery pointers and schedule work after commit. | Claim pending work, retry each destination independently and reconcile incomplete work after restart. |
 | Predictions and rankings | Enforce over windows and calculate results from committed match facts. | Validate and record an eligible prediction, close its window, settle it once and publish a committed leaderboard revision. |
 | AI and moderation workers | Run bounded Gemini or Groq tasks for moderation, commentary, answers and innings summaries. | Load the source facts, call the provider under task limits, validate evidence and persist the result or failure state. Publish only approved chat. |
 | Client extensions | Offer required push, offline scorecard and voice flows within browser capabilities. | Manage opt-in push subscriptions, display timestamped public cached scorecards and pass voice input through the supported match Q&A flow. |
@@ -55,20 +64,18 @@ The API defaults to loopback port 4000 and logs at `info`. Production configurat
 - `GET /api/readiness` calls a PostgreSQL `SELECT 1` and Redis `PING` in parallel. Overlapping requests share the current checks, and each dependency receives a two-second response deadline. If both checks succeed, return HTTP 200 with both dependency states. A failed or timed-out check returns 503 and identifies the unavailable dependency. Shutdown returns 503 while the listener remains available. This checks dependency access. Consult migration and seed status separately.
 - The BullMQ producer enables two attempts, exponential backoff beginning at 500 ms, and bounded retention by age and count. API and producer Redis connections use a 2-second command timeout and one retry per request. Worker connections permit ongoing retry while Redis reconnects. The probe validates its payload and completes through Redis. It leaves match state untouched.
 
-The remaining flows describe planned domain behavior.
-
 ### Fixture to scorecard
 
-1. The scheduler reads due fixtures from persisted state at startup and during operation. It advances independently of page requests and socket connections.
-2. A worker coordinates writes per match, checks the expected simulation position and applies the scoring reducer. One PostgreSQL transaction inserts the delivery event, updates the scorecard and lifecycle state, and records the outbox intent. A unique logical delivery key makes an already committed delivery identifiable on retry.
-3. The relay wakes WebSocket gateways through Redis and dispatches asynchronous work independently. It records destination progress and resumes incomplete dispatch from PostgreSQL after disruption. Consumers deduplicate by stable identity because a send can succeed before its progress record is saved.
-4. The client updates scorecards from ordered events. Operational telemetry distinguishes database commit latency, relay lag and client application latency.
+1. Automatic and admin requests call `advanceMatch`. Inside the transaction, it locks `matches` with `FOR UPDATE` and reads `clock_timestamp()`. Callers waiting for the same slot see the next due time after the winner commits and return without writing.
+2. The reducer uses the committed innings projection and candidate outcome. Wide and no-ball attempts leave the legal count unchanged. Strike changes on odd completed runs and when a legal sixth ball ends the over. The innings state records partnership boundaries and the match result.
+3. The transaction writes the innings and over projections, durable adjudicated delivery and event snapshot, the associated outbox pointer, and the next due time. All are rolled back if any write fails. Following a crash, the next writer reads the persisted due time and resumes a single overdue attempt before returning to regular cadence.
+4. The browser currently polls the latest scoreboard. The history route captures the committed head and reads 128-row batches by sequence without a public result limit. It checks for gaps while streaming the JSON array. A connection interrupted during streaming must retry with its last complete cursor.
 
 The scoring reducer tracks the event cursor, delivery attempt and legal ball count separately. This keeps replay ordering independent of how an over counts deliveries. Verify edge cases against the applicable competition rules and compare a rebuilt scorecard with the transactional projection.
 
 For a demo rollover, trace the stable match aggregate and `demo` public ID to the new `match_cycles` record and distinct innings records. The score cursor continues even when inning and over ordinals restart. Walk through a wide, no-ball, end-of-over strike swap and chase-ending extra using the [worked cricket examples](CRICKET_RULES.md#worked-examples). Match each transition to transaction and uniqueness constraints in the [data model](DATA_MODEL.md).
 
-### Scorecard read and WebSocket recovery
+### Planned WebSocket recovery
 
 A snapshot pairs the scorecard with the cursor from the same database view. On subscription, the gateway starts buffering live notices before it captures the replay boundary from the primary. It reads committed events after the client's cursor through that boundary, drains buffered events in order and deduplicates overlaps. The same writer owns both paths. On an open connection, periodic reconciliation and subscriber recovery address missing notices even if a later event never arrives. Buffer limits prevent slow subscribers from exhausting memory, and cursor resync behavior follows the supplied contract. Public and private data visibility must be consistent across snapshots, replay and live delivery. For the 50-client run, trace a specific committed ball to all 50 complete-message receipts, independently of UI rendering. [Real-time acceptance](REALTIME.md#acceptance-verification).
 
@@ -114,6 +121,14 @@ For interview preparation, explain why the application uses a primary replay hea
 | Login returns 503 | Check API readiness and the web's `API_ORIGIN`. If the response has `X-Request-Id`, use it to find the upstream status and infrastructure errors in the API logs. |
 | Login or signup returns 429 | Read `Retry-After`. Check the shared Redis configuration and whether the ingress routes users through a common source address. |
 | A protected request returns 401 or 403 | For 401, check token expiry and signing-key consistency across replicas. For 403, check the user's stored role in the target database. Keep tokens out of logs and support messages. |
+
+### Simulation diagnostics
+
+| Symptom | Diagnostic sequence |
+| --- | --- |
+| Live score stops changing | Compare successive `GET /api/matches` responses and the timestamps of the latest balls. Check simulator logs, PostgreSQL connectivity, migration status, the demo cycle and `matches.next_delivery_at`. Verify the simulator process is supervised separately from the API. |
+| Manual simulation returns `ball:null` | Compare `nextDeliveryAt` with the database clock. Another caller may already have advanced that slot. If no time is scheduled, verify the fixture was seeded. |
+| Score totals disagree with delivery history | Query deliveries by innings and order by attempt, start with the snapshotted lineup, and fold the canonical outcomes through `applyDelivery`. Compare this to `innings.state` and the over totals. The [simulation integration suite](../apps/api/test/simulation.integration.test.ts) demonstrates the reconciliation. |
 
 ### Planned domain diagnostics
 

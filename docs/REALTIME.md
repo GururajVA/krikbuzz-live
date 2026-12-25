@@ -1,12 +1,14 @@
 # Real-time delivery and recovery
 
+M2 implements the committed delivery stream and its historical HTTP reader. Each sequence identifies exactly one ball, including wide and no-ball attempts. Innings and cycle transitions appear within ball snapshots. The Redis relay and WebSocket lifecycle below are planned. Use the [M2 API contract](API_CONTRACT.md#m2-matches-and-deliveries) for current HTTP behavior.
+
 This document specifies planned internal behavior. The external upgrade path, public payloads, cursor encoding, authentication transport and error codes depend on the authoritative [API contract](API_CONTRACT.md). Terms such as subscription, replay boundary and caught up describe lifecycle states.
 
 ## Stream identity and committed order
 
-- The public demo has a durable match namespace identified by a match UUID. Each simulated fixture cycle has its own durable cycle UUID. Rollover changes the cycle UUID within the public namespace and records a lifecycle event in its history.
-- The public score stream contains score and match lifecycle records. Its immutable identity is `(match_id, seq)`. Sequences start at 1, remain contiguous within the match and never reset at rollover. A ball's attempt position, legal-ball count and cycle UUID are payload facts. Keep private chat, prediction acknowledgements and other side streams out of this sequence so private or filtered records cannot create a phantom score gap.
-- Serialize the simulation commit on the match coordination row. Atomically claim the logical delivery or transition, allocate the next sequence or contiguous sequence range, append each event, update score projections and schedule state, and add outbox intent. The durable high-water mark is the last allocated sequence **in that committed transaction**. A rollback consumes no sequence. A retry of already committed work resolves to the existing logical event. Preserve cursor precision throughout storage and comparison.
+- The public demo has a durable match namespace identified by a match UUID. Each simulated fixture cycle has its own durable cycle UUID. The first ball of a new cycle carries its new UUID within the stable public match namespace.
+- The public score stream is identified by `(match_id, seq)`. Sequences start at 1, remain contiguous within the match and never reset at rollover. A ball's attempt position, legal-ball count, cycle UUID and innings or match result are payload facts. Keep private chat, prediction acknowledgements and other side streams out of this sequence so private or filtered records cannot create a phantom score gap.
+- Serialize the simulation commit on the match coordination row. Atomically claim the due delivery, allocate the next sequence, append the event, update score projections and schedule state, and add outbox intent. The durable high-water mark is the last allocated sequence **in that committed transaction**. A rollback consumes no sequence. Preserve cursor precision throughout storage and comparison.
 - After commit, the outbox relay publishes advisory notifications through Redis. Gateways may get no signal for an event, receive a later event first, or see a duplicate caused by publisher retry. Redis Pub/Sub itself does not redeliver a lost notice. Each gateway derives the recoverable stream from committed PostgreSQL rows. [Redis Pub/Sub delivery semantics](https://redis.io/docs/latest/develop/pubsub/#delivery-semantics).
 
 ## Redis topology

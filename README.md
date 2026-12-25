@@ -6,12 +6,12 @@ The foundation uses Next.js and TypeScript for the web shell, Express for the AP
 
 ## Project status
 
-The foundation includes a seeded fixture addressable by the public ID `demo`, with two fictional teams and 22 players. M1 adds signup, login and an account page. Simulation, live scores and fan interactions are later implementation phases. See [Project progress](docs/PROGRESS.md).
+The live demo runs continuous T20 matches between two fictional teams with 22 roster players. The scoreboard updates from committed deliveries, with batting and bowling figures, chase rates, partnerships and results. Signup creates a fan account. WebSocket delivery and fan interactions are future milestones. [Project progress](docs/PROGRESS.md).
 
 | Directory | Purpose |
 | --- | --- |
-| `apps/web` | Next.js match centre, account pages and same-origin API bridges |
-| `apps/api` | Express API and auth middleware, Prisma migrations and demo seed, and BullMQ worker |
+| `apps/web` | Next.js match centre, live scoreboard, account pages and same-origin API bridges |
+| `apps/api` | Express API, authentication, T20 scoring, standalone simulator, Prisma and BullMQ worker |
 | `packages/` | Shared contracts and TypeScript configuration |
 | `infrastructure/` | Docker build targets and local Compose services |
 | `tests/` | HTTP, integration and browser verification |
@@ -26,7 +26,7 @@ docker compose -f infrastructure/compose.yaml up --build -d --wait
 docker compose -f infrastructure/compose.yaml ps --all
 ```
 
-The one-shot `db-init` service applies migrations and seeds `demo` before the API and worker start. Open [the match centre](http://127.0.0.1:3000). The API returns HTTP 200 with `{"status":"ok"}` at [liveness](http://127.0.0.1:4000/api/health). [Readiness](http://127.0.0.1:4000/api/readiness) checks PostgreSQL and Redis and returns 503 if either is unavailable. Host bindings default to loopback. For initialization errors, use `docker compose -f infrastructure/compose.yaml logs db-init`. Stop with `docker compose -f infrastructure/compose.yaml down`, which keeps the development data volumes.
+The one-shot `db-init` service applies migrations and seeds `demo`. Compose starts the simulator automatically. Open [the match centre](http://127.0.0.1:3000). The API returns HTTP 200 with `{"status":"ok"}` at [liveness](http://127.0.0.1:4000/api/health). [Readiness](http://127.0.0.1:4000/api/readiness) checks PostgreSQL and Redis and returns 503 if either is unavailable. Host bindings default to loopback. For initialization errors, use `docker compose -f infrastructure/compose.yaml logs db-init`. Stop with `docker compose -f infrastructure/compose.yaml down`, which keeps the development data volumes.
 
 If another PostgreSQL instance uses host port `5432`, add `KRIKBUZZ_POSTGRES_PORT=15432` to the root `.env` and use `--env-file .env` when running Compose. Set the same port in `DATABASE_URL` for host development. With the images already built, resume startup with the existing containers and volumes.
 
@@ -44,7 +44,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-Run `pnpm worker:dev` in a second terminal for the background worker. Running the seed again preserves the existing demo fixture and match state.
+Run `pnpm simulator:dev` in a separate terminal for autonomous live scoring and `pnpm worker:dev` for the background worker. Running the seed again preserves the existing demo fixture and match state.
 
 ## Authentication
 
@@ -58,6 +58,10 @@ pnpm auth:admin
 
 The command is idempotent for an existing admin email and rejects an email assigned to a fan. Set a private `JWT_SECRET` of at least 32 characters for production. Use the same secret across API replicas. Development can generate a temporary key on startup.
 
+## Match feed
+
+`GET /api/matches` returns the current scoreboard for each match. `GET /api/matches/demo/balls?since=0` returns the demo's full committed ball history. Supply the last seen `seq` instead of `0` to recover missed balls. Admins can send `POST /api/matches/demo/simulate` with a Bearer token to attempt the next due delivery. It returns `ball:null` if the slot is already claimed or still waiting. The automatic process uses the same transaction and schedules the next delivery two seconds after the previous attempt. [API contract](docs/API_CONTRACT.md#m2-matches-and-deliveries), [cricket rules](docs/CRICKET_RULES.md).
+
 ## Verification and runtime configuration
 
 ```sh
@@ -68,26 +72,26 @@ pnpm test:unit
 pnpm build
 ```
 
-For `pnpm test:integration` and `pnpm test:e2e`, set `TEST_DATABASE_URL` to a dedicated migrated test database and `TEST_REDIS_URL` to a test Redis service. Integration tests cover readiness, concurrent seed retries, a BullMQ round trip, and authentication and authorization against those services. After building, run `pnpm exec playwright install chromium` once and `pnpm test:e2e` to verify the mobile match centre and browser authentication flows.
+For `pnpm test:integration` and `pnpm test:e2e`, set `TEST_DATABASE_URL` to a dedicated migrated and seeded test database and `TEST_REDIS_URL` to a test Redis service. Integration covers readiness, BullMQ, auth, concurrent simulation, durable history, scorecard reconstruction, and a real simulator restart. After building, run `pnpm exec playwright install chromium` once and `pnpm test:e2e` to verify the mobile match feed and authentication flows.
 
 GitHub Actions runs the foundation check suite on pull requests and pushes to `main`, using dedicated PostgreSQL and Redis services. [CI workflow](.github/workflows/ci.yml).
 
-## Deploy the foundation
+## Deploy the application
 
-Provision persistent PostgreSQL and Redis on the hosting platform. Build the workspace with `pnpm install --frozen-lockfile` and `pnpm build`, or build the `web`, `api`, `worker` and `db-tools` targets from the [Dockerfile](infrastructure/Dockerfile). Run `pnpm db:deploy` against the hosted database before starting the application. Run `pnpm db:seed` to provision the demo fixture on a fresh database. The seed can be rerun.
+Provision persistent PostgreSQL and Redis on the hosting platform. Build the workspace with `pnpm install --frozen-lockfile` and `pnpm build`, or build the `web`, `api`, `worker`, `simulator` and `db-tools` targets from the [Dockerfile](infrastructure/Dockerfile). Run `pnpm db:deploy` against the hosted database before starting the application. Run `pnpm db:seed` to provision the demo fixture on a fresh database. The seed can be rerun.
 
-For the host-based build, start the compiled applications with `pnpm start` and the worker with `pnpm worker:start`. Set `NODE_ENV=production`, inject the database and Redis URLs and a strong API `JWT_SECRET`, and configure the web's server-only `API_ORIGIN`. Set `CORS_ORIGINS` to the approved HTTPS browser origins. Give the worker its Redis URL. Use HTTPS ingress and check API readiness and the web health bridge after release. The local Compose file uses disposable development credentials. See [deployment architecture](ARCHITECTURE.md#unattended-deployment).
+For the host-based build, supervise `pnpm start`, `pnpm worker:start` and `pnpm simulator:start` as separate services with automatic startup and restart. Set `NODE_ENV=production`, inject the database and Redis URLs and a strong API `JWT_SECRET`, and configure the web's server-only `API_ORIGIN`. Set `CORS_ORIGINS` to the approved HTTPS browser origins. The simulator needs PostgreSQL and the worker needs Redis. Use HTTPS ingress and check API readiness, web reachability and advancing demo deliveries after release. The local Compose file uses disposable development credentials. [Deployment architecture](ARCHITECTURE.md#unattended-deployment).
 
 ## Submission
 
 - Use a public GitHub repository created after December 21, 2026 at 12:00 a.m. Verify the host-recorded creation time and use the organizer's time zone if the comparison depends on it. Preserve the genuine commit history.
 - Provide a publicly accessible live URL. Host the application independently of the developer's computer, with automatic simulation and recovery, durable storage, and unattended operation through at least January 31, 2027.
-- Submit a description with exactly three lines and no more than 600 characters total. Update this foundation-stage draft against the deployed release before submitting.
+- Submit a description with exactly three lines and no more than 600 characters total. Check this development draft against the deployed release before submitting.
 
 ```text
-Krikbuzz Live provides a mobile cricket match centre foundation with a seeded demo fixture and live service checks.
-Built with Next.js, Express, PostgreSQL, Prisma, Redis and BullMQ in a pnpm workspace, with Docker Compose and GitHub Actions.
-Next, add autonomous ball-by-ball scoring and durable WebSocket replay, then verify the hosted experience under load.
+Krikbuzz Live runs continuous simulated T20 matches with a mobile scoreboard, ball history and fan accounts.
+Built with Next.js, Express, PostgreSQL, Prisma and Redis, with a standalone simulator and Docker Compose.
+Next, deliver WebSocket updates with missed-ball recovery and verify fan-out under load.
 ```
 
 The candidate should be able to explain each claim in the description and trace the implementation during the AI technical interview. Follow the competition's AI-assisted development and ownership rules. Report contributions and test results accurately.

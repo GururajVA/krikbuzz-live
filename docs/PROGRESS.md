@@ -68,10 +68,25 @@ The Windows host already had PostgreSQL listening on `5432`. The local Compose s
 | Browser | Four mobile Chromium tests passed, including signup, protected navigation, logout, incorrect and correct login, reload, and the web bridge body limit. The bridge now relays the login API's HTTP 401 after the initial test exposed an upstream body-streaming error. |
 | Admin setup | Ran `pnpm auth:admin` twice with disposable inputs and verified exactly one admin in PostgreSQL. Verified a conflicting fan email is rejected and the stored role remains `fan`. |
 
+## M2 complete — Live match feed and T20 scoring
+
+- Implemented the standalone PostgreSQL-backed simulator. It starts independently of user traffic, schedules each delivery two seconds after the last, and continues the `demo` stream across match cycles and new innings IDs.
+- Implemented T20 scoring and result calculation, including legal-ball overs, separate extras, strike and bowler rotation, free hits, batter and bowler figures, partnerships, chase rates and over completion. The transaction commits the delivery, over, innings projection, cursor, next due time and outbox pointer together.
+- Added the match listing, complete ascending historical replay using `since`, and the admin command that attempts a due delivery through the same engine. The mobile scoreboard polls the committed feed and keeps the last score visible when updates are delayed. [API contract](API_CONTRACT.md#m2-matches-and-deliveries), [Cricket rules](CRICKET_RULES.md), [Developer guide](DEVELOPER_GUIDE.md#m2-simulator-and-score-feed).
+
+| Check | Result |
+| --- | --- |
+| Build and source checks | Formatting, lint, strict type checking and production build passed. |
+| PostgreSQL | All three migrations and the seed ran on fresh isolated PostgreSQL databases. |
+| Unit and integration | 15 unit and 13 integration tests passed. Covered legal and illegal scoring, innings and chase results, competing writes, atomic rollback, process restart, 136 historical deliveries in multiple internal batches, and score reconstruction from canonical deliveries. |
+| Demo rollover | Scripted the actual `demo` fixture in an isolated database. An all-out innings and a winning wide advanced into the next fixture with sequences 1–12 intact and distinct IDs for all three innings. |
+| Browser | Five Playwright tests passed. The mobile scoreboard displayed a changing live score, retained it during a feed failure and recovered. |
+| Docker Compose | A fresh stack with two simulator replicas recorded the first 12 deliveries and their outbox rows before browser traffic. The maximum gap between those deliveries was 2,004 ms. Restarting both replicas resumed at sequences 14–16, and three more deliveries committed while Redis was stopped. The web bridge, HTTP history and 390 px and 1,440 px scoreboards passed smoke checks. |
+
 ## Pending
 
-- Incorporate the remaining authoritative API contract and rubric when provided. The liveness and M1 authentication contracts are confirmed and implemented.
-- Continue only after the next development-phase instruction. The foundation includes fixture data and infrastructure. Match simulation, score streaming and fan features are future work.
+- Incorporate the remaining authoritative API contract and rubric when provided. The health, authentication and M2 match operations are implemented.
+- Continue with WebSocket publication and replay, predictions and other fan features on their milestone instructions. The M2 live scoreboard uses HTTP polling. The 50-client WebSocket acceptance check awaits that transport.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 
