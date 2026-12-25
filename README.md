@@ -6,12 +6,12 @@ The foundation uses Next.js and TypeScript for the web shell, Express for the AP
 
 ## Project status
 
-The foundation includes a seeded fixture addressable by the public ID `demo`, with two fictional teams and 22 players. Simulation, live scores and fan interactions are later implementation phases. See [Project progress](docs/PROGRESS.md).
+The foundation includes a seeded fixture addressable by the public ID `demo`, with two fictional teams and 22 players. M1 adds signup, login and an account page. Simulation, live scores and fan interactions are later implementation phases. See [Project progress](docs/PROGRESS.md).
 
 | Directory | Purpose |
 | --- | --- |
-| `apps/web` | Next.js match centre shell and same-origin health bridge |
-| `apps/api` | Express API, Prisma migrations and demo seed, and BullMQ worker |
+| `apps/web` | Next.js match centre, account pages and same-origin API bridges |
+| `apps/api` | Express API and auth middleware, Prisma migrations and demo seed, and BullMQ worker |
 | `packages/` | Shared contracts and TypeScript configuration |
 | `infrastructure/` | Docker build targets and local Compose services |
 | `tests/` | HTTP, integration and browser verification |
@@ -46,6 +46,18 @@ pnpm dev
 
 Run `pnpm worker:dev` in a second terminal for the background worker. Running the seed again preserves the existing demo fixture and match state.
 
+## Authentication
+
+Use **Sign up** or **Log in** in the web header. Public signup creates a fan. The web session stays in memory and ends on logout, expiry or a full page reload. Protected API requests use the Bearer token from either auth response.
+
+To provision an administrator, apply the migrations and supply `ADMIN_EMAIL`, `ADMIN_NAME` and `ADMIN_PASSWORD` through private environment variables. Run the command from the repository root with the intended `DATABASE_URL` configured.
+
+```sh
+pnpm auth:admin
+```
+
+The command is idempotent for an existing admin email and rejects an email assigned to a fan. Set a private `JWT_SECRET` of at least 32 characters for production. Use the same secret across API replicas. Development can generate a temporary key on startup.
+
 ## Verification and runtime configuration
 
 ```sh
@@ -56,7 +68,7 @@ pnpm test:unit
 pnpm build
 ```
 
-For `pnpm test:integration`, set `TEST_DATABASE_URL` to a dedicated migrated test database and `TEST_REDIS_URL` to a test Redis service. The suite exercises real readiness, concurrent seed retries and a BullMQ job round trip. After building with the local dependencies up, run `pnpm exec playwright install chromium` once and `pnpm test:e2e` to verify the mobile screen, API bridge and retry behavior.
+For `pnpm test:integration` and `pnpm test:e2e`, set `TEST_DATABASE_URL` to a dedicated migrated test database and `TEST_REDIS_URL` to a test Redis service. Integration tests cover readiness, concurrent seed retries, a BullMQ round trip, and authentication and authorization against those services. After building, run `pnpm exec playwright install chromium` once and `pnpm test:e2e` to verify the mobile match centre and browser authentication flows.
 
 GitHub Actions runs the foundation check suite on pull requests and pushes to `main`, using dedicated PostgreSQL and Redis services. [CI workflow](.github/workflows/ci.yml).
 

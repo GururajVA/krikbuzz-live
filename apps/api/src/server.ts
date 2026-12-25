@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
+import { createAuthRouter } from './auth/router.js';
 import { createDatabase } from './platform/database.js';
 import { readEnvironment } from './platform/env.js';
 import { createLogger } from './platform/logger.js';
@@ -7,11 +9,12 @@ import { createReadinessCheck } from './platform/readiness.js';
 import { closeRedisConnection, createRedisConnection } from './platform/redis.js';
 import { installShutdown } from './platform/shutdown.js';
 
-function start(): void {
+async function start(): Promise<void> {
   const env = readEnvironment();
   const logger = createLogger('krikbuzz-api', env.LOG_LEVEL);
   const db = createDatabase(env.DATABASE_URL);
   const redis = createRedisConnection(env.REDIS_URL, 'api', logger);
+  const signingSecret = env.JWT_SECRET ?? randomBytes(32).toString('base64url');
   let shuttingDown = false;
 
   const app = createApp({
@@ -22,6 +25,7 @@ function start(): void {
       () => redis.ping(),
     ),
     isShuttingDown: () => shuttingDown,
+    authRouter: await createAuthRouter(db, redis, signingSecret),
   });
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, app);
 
@@ -51,13 +55,11 @@ function start(): void {
   server.listen(env.PORT, env.HOST, () => logger.info({ port: env.PORT }, 'API listening'));
 }
 
-try {
-  start();
-} catch (error) {
+void start().catch((error: unknown) => {
   const message =
     error instanceof Error && error.message.startsWith('Invalid or missing environment variables:')
       ? error.message
       : 'API startup failed';
   createLogger('krikbuzz-api').fatal(message);
   process.exitCode = 1;
-}
+});

@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const apiOrigin = 'http://127.0.0.1:4000';
-const webOrigin = 'http://127.0.0.1:3000';
+const apiOrigin = 'http://127.0.0.1:4100';
+const webOrigin = 'http://127.0.0.1:3100';
 const channel = process.env.PLAYWRIGHT_CHANNEL;
 const workers = process.env.CI ? 1 : undefined;
 
@@ -17,15 +17,21 @@ export default defineConfig({
   webServer: [
     {
       command: 'pnpm --filter @krikbuzz/api start',
-      env: { NODE_ENV: 'development', HOST: '127.0.0.1', PORT: '4000' },
+      env: {
+        NODE_ENV: 'development',
+        HOST: '127.0.0.1',
+        PORT: '4100',
+        ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}),
+        ...(process.env.TEST_REDIS_URL ? { REDIS_URL: process.env.TEST_REDIS_URL } : {}),
+      },
       url: `${apiOrigin}/api/readiness`,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
     },
     {
-      command: 'pnpm --filter @krikbuzz/web start',
+      command: 'pnpm --filter @krikbuzz/web exec next start --hostname 127.0.0.1 --port 3100',
       env: { API_ORIGIN: apiOrigin },
       url: webOrigin,
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: false,
     },
   ],
 });

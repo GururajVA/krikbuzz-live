@@ -16,6 +16,24 @@ enum TeamSide {
   @@map("team_side")
 }
 
+enum UserRole {
+  fan
+  admin
+
+  @@map("user_role")
+}
+
+model User {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String   @unique @db.VarChar(254)
+  name         String   @db.VarChar(100)
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(fan)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("users")
+}
+
 model Match {
   id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   publicId         String       @unique @map("public_id")

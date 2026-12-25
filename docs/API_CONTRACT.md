@@ -2,7 +2,7 @@
 
 ## Status
 
-The foundation health operation below is specified and implemented. The remaining authoritative contract is pending. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and transports and requires exact contract preservation.
+The health and M1 authentication operations below are specified and implemented. The remaining authoritative contract is pending. The [original brief](REQUIREMENTS.md#original-problem-statement) names the product capabilities and transports and requires exact contract preservation.
 
 ## Foundation health operations
 
@@ -13,11 +13,24 @@ The foundation health operation below is specified and implemented. The remainin
 
 The Next.js shell uses a same-origin health bridge. It validates the upstream liveness response against the shared Zod schema and returns HTTP 503 if that upstream is unavailable or invalid. Its API origin is configured only on the server.
 
+## M1 authentication
+
+| Operation | JSON request | Success |
+| --- | --- | --- |
+| `POST /api/auth/signup` | `{"email":"...","password":"...","name":"..."}` | HTTP 201 with `{"token":"...","user":{"id":"...","email":"...","name":"...","role":"fan"}}` |
+| `POST /api/auth/login` | `{"email":"...","password":"..."}` | HTTP 200 with `{"token":"...","user":{"id":"...","email":"...","name":"...","role":"fan"}}`. The role can also be `admin`. |
+
+Emails are trimmed and lowercased. New passwords need at least 12 characters and at most 72 UTF-8 bytes. Signup rejects extra fields and assigns `fan` on the server. Password hashes are excluded from both responses.
+
+Failures use `{"error":{"code":"...","message":"..."}}`. Malformed input returns 400, duplicate signup returns 409 and incorrect login credentials return the same 401 for unknown and known accounts. Redis admission limits each normalized email to 10 attempts and each source address to 100 attempts per operation in a 15-minute window. HTTP 429 carries `Retry-After`. An unavailable rate-limit store returns HTTP 503.
+
+Send the one-hour JWT as `Authorization: Bearer <token>`. `POST /api/matches/:id/simulate` returns HTTP 401 for missing or invalid tokens and HTTP 403 for a current fan. An authenticated admin reaches HTTP 501 `SIMULATION_NOT_IMPLEMENTED` until the simulator is implemented.
+
 This inventory defines what to locate in the source specification. Capability names are descriptions of user operations. The source will determine which operations are exposed and how they are transported.
 
 | Area | Capabilities named or implied by the brief | Exact details needed |
 | --- | --- | --- |
-| Account and authentication | Establish identity and authorize protected actions | Methods and paths, supported account actions, JWT delivery and lifetime rules, HTTP and WebSocket credentials, error codes |
+| Account and authentication | M1 signup, login and Bearer roles | Later account actions and WebSocket credential transport |
 | Matches and scorecards | Discover simulated matches and read current or historical scorecards and deliveries | Methods and paths, filters, match identifiers, paging or cursors, scorecard and delivery schemas, status values |
 | WebSocket updates and recovery | Receive live events, reconnect and recover missed data | Upgrade URL, origin and auth rules, subscription messages, event names and payloads, cursor scope and encoding, ordering, heartbeats, close codes, replay limits and resync behavior |
 | Predictions | See over windows, submit a prediction and observe the outcome | Methods and paths, payload and response schemas, cutoff semantics, duplicate or edit behavior, validation errors, outcomes and points |
@@ -33,7 +46,7 @@ This inventory defines what to locate in the source specification. Capability na
 - Every connected client in the 50-client evaluation must receive each committed ball within 1 second. Resume replays every missed ball in durable ascending order. Internally the public match stream uses an exact integer sequence that survives rollover. Keep precision through the transport mapper and adapt the external cursor spelling and encoding once supplied. See [Real-time design](REALTIME.md).
 - Parse and validate wire input in the HTTP or WebSocket adapter. Resolve an authorized principal, validate request and resource scope, invoke a typed use case, and map the resulting read projection or committed decision to the prescribed wire response. [HTTP request lifecycle](ARCHITECTURE.md#http-request-lifecycle).
 - Internally a prediction command always binds to one immutable cycle and over window, and the server enforces the deadline. If a supplied contract names only the stable `demo` alias and a repeating over number, clarify how its target window is identified before wiring public writes across rollover. Preserve every prescribed input and behavior.
-- Exact paths, HTTP status mappings, WebSocket fields and authentication transport remain source-dependent. Keep internal outcomes, DB keys, Redis channels and proposed client component names independent of the evaluator interface.
+- Paths, error mappings and WebSocket fields outside the confirmed operations remain source-dependent. Keep internal outcomes, DB keys, Redis channels and proposed client component names independent of the evaluator interface.
 
 ## Transcription checklist
 

@@ -2,7 +2,7 @@
 
 ## Current status
 
-The foundation contains a Next.js match-centre shell, an Express API, PostgreSQL fixture data through Prisma, Redis connections, and a standalone BullMQ worker for foundation probes. The application still awaits scheduled simulation, innings and scoring, WebSocket replay, predictions, chat and AI. The later sections describe those planned paths. [Progress](PROGRESS.md) records executed verification.
+The foundation contains a Next.js match-centre shell, an Express API, PostgreSQL fixture data through Prisma, Redis connections, and a standalone BullMQ worker for foundation probes. M1 adds account signup and login, server-enforced roles and admin provisioning. The application still awaits scheduled simulation, innings and scoring, WebSocket replay, predictions, chat and AI. The later sections describe those planned paths. [Progress](PROGRESS.md) records executed verification.
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
@@ -25,7 +25,15 @@ For the host workflow, configure an ignored root `.env` using the local values i
 
 In Compose the API, worker and web containers start directly with Node. Compose init forwards `SIGTERM` to each process. When checking shutdown, inspect the API and worker logs for the start and completion messages and confirm both containers exit with code 0. [Container entry points](../infrastructure/Dockerfile).
 
-The API defaults to loopback port 4000 and logs at `info`. Production configuration requires PostgreSQL and Redis URLs and a `JWT_SECRET` of at least 32 characters. Production CORS starts with an empty allowlist and takes explicit HTTPS origins. Set `API_ORIGIN` for the web runtime, and give producers and workers the same `QUEUE_PREFIX`. The default queue prefix is `krikbuzz` and worker concurrency is 2, configurable from 1 to 64. Supply production secrets through the hosting environment. JWT authentication behavior remains a later phase. [Environment validation](../apps/api/src/platform/env.ts).
+### M1 authentication
+
+The shared schemas validate the exact login and signup inputs. The API creates a fan explicitly, while PostgreSQL enforces a unique normalized email. Login compares against a dummy bcrypt digest on unknown emails and returns the same credentials error. The JWT contains a user ID; authentication verifies the signature, issuer, audience and expiry and reads the current role from PostgreSQL. The role middleware protects the simulation placeholder. [Shared schemas](../packages/shared/src/index.ts), [accounts](../apps/api/src/auth/accounts.ts), [middleware](../apps/api/src/auth/middleware.ts).
+
+Redis uses an atomic fixed-window counter per operation, source address and normalized email. The API HMACs rate-limit identifiers, fails closed on store errors and does not trust client-provided forwarding headers. Requests from a shared reverse proxy also share its source-address budget. The per-email budget still applies independently. [Admission limiter](../apps/api/src/auth/rate-limit.ts).
+
+The administrator command uses environment input and the same password policy. A conflicting fan account never gains admin privileges through a setup rerun. The web bridge forwards only signup and login and caps each body at 32 KiB. The account screen gates access using an in-memory Zustand session. Server middleware remains responsible for API authorization. [Admin setup](../apps/api/prisma/admin.ts), [web bridge](../apps/web/app/api/auth/%5Baction%5D/route.ts), [web session](../apps/web/app/auth/auth-session.tsx).
+
+The API defaults to loopback port 4000 and logs at `info`. Production configuration requires PostgreSQL and Redis URLs and a `JWT_SECRET` of at least 32 characters. Give all API replicas the same signing secret so tokens and rate-limit buckets work across replicas. Production CORS starts with an empty allowlist and takes explicit HTTPS origins. Set `API_ORIGIN` for the web runtime, and give producers and workers the same `QUEUE_PREFIX`. The default queue prefix is `krikbuzz` and worker concurrency is 2, configurable from 1 to 64. Supply production secrets through the hosting environment. [Environment validation](../apps/api/src/platform/env.ts).
 
 ### Planned domain modules
 
@@ -98,6 +106,14 @@ For interview preparation, explain why the application uses a primary replay hea
 | Web says API unavailable | Check the API liveness route directly, then the web response to `/api/health`. Verify `API_ORIGIN` is a reachable HTTP or HTTPS origin for the web process. Use the status card's retry action after correcting reachability. |
 | A BullMQ probe stays queued | Compare producer and worker Redis target, queue name and prefix. Check the worker's ready/error/failed messages and use the probe job ID to trace it. An unsupported job name or invalid UUID payload fails in the processor. |
 | Seed fails or unexpectedly changes fixture scope | Check that generation and migration target the configured PostgreSQL service. Inspect the `demo` row, cycle ordinal, existing roster snapshots and the event counter. A normal reseed preserves initialized state. Use the isolated [seed integration test](../apps/api/test/seed.integration.test.ts) to reproduce concurrent seed attempts. |
+
+### Authentication diagnostics
+
+| Symptom | Diagnostic sequence |
+| --- | --- |
+| Login returns 503 | Check API readiness and the web's `API_ORIGIN`. If the response has `X-Request-Id`, use it to find the upstream status and infrastructure errors in the API logs. |
+| Login or signup returns 429 | Read `Retry-After`. Check the shared Redis configuration and whether the ingress routes users through a common source address. |
+| A protected request returns 401 or 403 | For 401, check token expiry and signing-key consistency across replicas. For 403, check the user's stored role in the target database. Keep tokens out of logs and support messages. |
 
 ### Planned domain diagnostics
 

@@ -10,7 +10,11 @@ The [Prisma schema](../apps/api/prisma/schema.prisma) and [initial migration](..
 
 [`seedDemoFixture`](../apps/api/prisma/demo-fixture.ts) inserts `demo` if needed and locks its parent match row in the same transaction. If cycle or event counters indicate progress, or the match already owns a cycle, it preserves those records and their identities. First initialization creates cycle ordinal 1, two fictional teams with 11 players and five bowling-order slots each, and advances `last_cycle_ordinal` to 1. The rule version, generator version and seed are persisted for the later simulator. `current_event_seq` stays zero. The same transaction commits the fixture, roster snapshots and ordinal together, so competing seed processes can neither duplicate the fixture nor leave a partial roster.
 
-The remaining diagrams and tables describe the target model. Scheduling fields, cycle results, innings, deliveries, match events, score projections, outbox, predictions and engagement are later work. The starter cycle represents persisted fixture data. The future simulator initializes its durable score lifecycle under the match lock before the first ball. Use the dedicated seed integration test for initial roster and retry assertions and consult progress for executed results. [Seed integration test](../apps/api/test/seed.integration.test.ts), [Progress](PROGRESS.md).
+Scheduling fields, cycle results, innings, deliveries, match events, score projections, outbox, predictions and engagement are later work. The starter cycle represents persisted fixture data. The future simulator initializes its durable score lifecycle under the match lock before the first ball. Use the dedicated seed integration test for initial roster and retry assertions and consult progress for executed results. [Seed integration test](../apps/api/test/seed.integration.test.ts), [Progress](PROGRESS.md).
+
+## Implemented authentication
+
+The [M1 migration](../apps/api/prisma/migrations/20261225010000_authentication/migration.sql) adds `users` with a UUID primary key, unique normalized email, name, bcrypt password digest, creation timestamp and a `fan` or `admin` role. Concurrent inserts use the unique email index to decide which signup succeeds. The `fan` role is the database default. The admin command inserts separately and rejects a conflicting fan account.
 
 ## Identity, time and scope
 

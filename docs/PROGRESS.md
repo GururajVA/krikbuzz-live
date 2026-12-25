@@ -54,9 +54,23 @@ The Windows host already had PostgreSQL listening on `5432`. The local Compose s
 - Expanded the local Git and Docker exclusions for credentials, dumps, database state and logs. Checked the ignore patterns and confirmed that the environment sample contains only disposable local defaults and blank provider and JWT secrets. The initial Gitleaks audit reported zero findings across the five existing commits.
 - Added the repository layout, deployment instructions and a three-line foundation-stage submission draft to the README. GitHub Actions records the hosted checks for the published commit. [Foundation checks](https://github.com/GururajVA/krikbuzz-live/actions)
 
+## M1 complete — Authentication and roles
+
+- Implemented signup and login with the required `{token,user}` envelope. The API normalizes emails, hashes passwords with bcrypt, issues one-hour JWTs and rate-limits authentication attempts through Redis. PostgreSQL enforces unique normalized emails.
+- Public signup assigns `fan` and rejects an injected `role`. The API checks the current database role on protected requests. The simulation endpoint denies anonymous callers and fans. An authorized admin reaches HTTP 501 until the simulator is implemented.
+- Added the environment-driven `pnpm auth:admin` command and mobile signup, login and account pages. The frontend session lives in memory and ends on logout, expiry or a full reload. [API contract](API_CONTRACT.md#m1-authentication), [Developer guide](DEVELOPER_GUIDE.md#m1-authentication).
+
+| Check | Result |
+| --- | --- |
+| Installation and source checks | Frozen-lockfile install, `pnpm format:check`, `pnpm lint`, `pnpm typecheck` and `pnpm build` passed. |
+| Database | Applied the foundation and M1 migrations to a fresh, isolated PostgreSQL database. |
+| Unit and integration | Eight unit and nine integration tests passed using the local PostgreSQL and Redis services. Six integration tests cover auth responses, concurrency, password validation, token rejection, role escalation and rate limits. |
+| Browser | Four mobile Chromium tests passed, including signup, protected navigation, logout, incorrect and correct login, reload, and the web bridge body limit. The bridge now relays the login API's HTTP 401 after the initial test exposed an upstream body-streaming error. |
+| Admin setup | Ran `pnpm auth:admin` twice with disposable inputs and verified exactly one admin in PostgreSQL. Verified a conflicting fan email is rejected and the stored role remains `fan`. |
+
 ## Pending
 
-- Incorporate the remaining authoritative API contract and rubric when provided. The liveness contract is confirmed and implemented.
+- Incorporate the remaining authoritative API contract and rubric when provided. The liveness and M1 authentication contracts are confirmed and implemented.
 - Continue only after the next development-phase instruction. The foundation includes fixture data and infrastructure. Match simulation, score streaming and fan features are future work.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.

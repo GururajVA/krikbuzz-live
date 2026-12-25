@@ -21,6 +21,7 @@ The table records proposed architecture choices under the original brief and off
 | D15 | Keep exact HTTP liveness separate from bounded dependency readiness. Route the web health check through an explicitly configured same-origin bridge. | The required response stays stable during a dependency outage, while operational probes can withhold traffic. The browser reads no server configuration. The bridge verifies the upstream response and reports failures honestly. |
 | D16 | Seed just the fixture aggregate, current cycle and roster via the transactional match lock. | Repeat or concurrent provisioning never replaces match history or creates duplicate rosters. Score streams, innings progress and game jobs remain separate from provisioning. |
 | D17 | Start the long-running application containers directly with Node and enable Compose init. | Compose delivers `SIGTERM` to the Node service. This lets the API drain HTTP and close PostgreSQL and Redis, and lets the worker finish active jobs and disconnect. The migration and seed service runs once and exits. |
+| D18 | Verify a one-hour Bearer token and load the current PostgreSQL role for protected requests. Gate public login and signup with shared Redis counters. | Role changes take effect on the next protected request, at the cost of a database read. Redis outages stop new authentication attempts. The frontend holds credentials only for the lifetime of the current tab session. See the [developer guide](DEVELOPER_GUIDE.md#m1-authentication). |
 
 ## Decisions awaiting source or measurements
 

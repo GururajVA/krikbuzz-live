@@ -1,3 +1,4 @@
+import { AuthLinks } from './auth/auth-session';
 import { MatchServiceStatus } from './match-service-status';
 
 export default function MatchCentrePage() {
@@ -12,6 +13,7 @@ export default function MatchCentrePage() {
           </span>
           <span className="text-xl font-bold tracking-tight">Krikbuzz Live</span>
         </div>
+        <AuthLinks />
       </header>
 
       <main className="mx-auto w-full max-w-5xl px-5 pb-12 pt-8 sm:px-8 sm:pt-12">

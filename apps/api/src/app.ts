@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { type HealthResponse } from '@krikbuzz/shared';
 import cors from 'cors';
-import express from 'express';
+import express, { type Router } from 'express';
 import type { Logger } from 'pino';
 import { ApiError, createErrorHandler } from './http/errors.js';
 import type { CheckReadiness } from './platform/readiness.js';
@@ -12,9 +12,16 @@ type AppOptions = {
   corsOrigins: readonly string[];
   checkReadiness: CheckReadiness;
   isShuttingDown?: () => boolean;
+  authRouter?: Router;
 };
 
-export function createApp({ logger, corsOrigins, checkReadiness, isShuttingDown }: AppOptions) {
+export function createApp({
+  logger,
+  corsOrigins,
+  checkReadiness,
+  isShuttingDown,
+  authRouter,
+}: AppOptions) {
   const app = express();
   const allowedOrigins = new Set(corsOrigins);
   app.disable('x-powered-by');
@@ -74,6 +81,8 @@ export function createApp({ logger, corsOrigins, checkReadiness, isShuttingDown 
       .status(ready ? 200 : 503)
       .json({ status: ready ? 'ready' : 'not_ready', dependencies });
   });
+
+  if (authRouter) app.use('/api', authRouter);
 
   app.use((_request, _response, next) => {
     next(new ApiError(404, 'NOT_FOUND', 'Endpoint not found'));
