@@ -2,6 +2,8 @@
 
 Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
+The implemented foundation covers the Next.js shell, Express health and readiness, the PostgreSQL fixture and roster schema, and a Redis-backed BullMQ worker. The simulation, WebSocket, prediction and AI flows below describe the target design. [Verified implementation status](docs/PROGRESS.md).
+
 | Design area | Detailed reference |
 | --- | --- |
 | Module interfaces, frontend tree, HTTP lifecycle and versions | [Detailed architecture](docs/ARCHITECTURE.md) |
@@ -48,6 +50,14 @@ flowchart LR
 5. Take a shared lock on the prediction window for submission and an exclusive lock for the first attempted delivery and terminal transition. Check the deadline against the database clock after acquiring the lock. Enforce one vote per user and window, derive points from the terminal over facts and publish a ranking revision only after settlement is finalized.
 
 Atomic scorecard updates cost transaction time and per-match coordination. They give reads a consistent score through a known event cursor and prevent partial delivery writes. Redis fan-out keeps the live path fast while replay and reconciliation add bounded database work. Measure lock wait, delivery latency and replay load before changing this balance.
+
+## Database design
+
+The foundation keeps a stable match row for `demo`. Each cycle owns fixture-specific team and player snapshots. The seed creates the first cycle and its roster under the match lock, and a repeated seed preserves its identity and state. The target model adds immutable innings and delivery records, an ordered event stream with a transactional outbox, and per-over prediction windows. Unique user and window keys govern submissions, and finalized settlements drive leaderboard revisions. The data model distinguishes migrated tables from planned entities. [Database ER diagram, constraints and indexes](docs/DATA_MODEL.md).
+
+## Scaling model
+
+Keep gateway instances disposable and use PostgreSQL as the authoritative replay source. Share Redis notices and group reconciliation by active match to bound duplicate database work. Scale the WebSocket tier for connection count and burst bandwidth, and scale the worker pools separately for queue age and provider quotas. Measure slow consumers and reconnect bursts before raising fan capacity. [Capacity estimates and verification plan](docs/CAPACITY.md).
 
 ## AI, security and mobile behavior
 

@@ -48,12 +48,17 @@
 
 The Windows host already had PostgreSQL listening on `5432`. The local Compose stack resumed with `KRIKBUZZ_POSTGRES_PORT=15432` in the ignored root `.env`, selected explicitly with `--env-file .env`. The one-shot initializer exited successfully, the `demo` fixture contained one cycle and 22 players across two teams, and both the web and API responded. The original PostgreSQL listener was still accepting connections on `5432`.
 
+### Public repository preparation
+
+- GitHub reported a public repository created at `2026-12-25T16:53:59Z`, after the competition cutoff. The repository has GitHub secret scanning and push protection enabled. [Krikbuzz Live repository](https://github.com/GururajVA/krikbuzz-live)
+- Expanded the local Git and Docker exclusions for credentials, dumps, database state and logs. Checked the ignore patterns and confirmed that the environment sample contains only disposable local defaults and blank provider and JWT secrets. The initial Gitleaks audit reported zero findings across the five existing commits.
+- Added the repository layout, deployment instructions and a three-line foundation-stage submission draft to the README. GitHub Actions records the hosted checks for the published commit. [Foundation checks](https://github.com/GururajVA/krikbuzz-live/actions)
+
 ## Pending
 
 - Incorporate the remaining authoritative API contract and rubric when provided. The liveness contract is confirmed and implemented.
-- The GitHub Actions workflow is configured. Its first hosted run is pending repository setup.
 - Continue only after the next development-phase instruction. The foundation includes fixture data and infrastructure. Match simulation, score streaming and fan features are future work.
-- Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the eligible public GitHub repository and publicly accessible live URL when authorized. Validate unattended operation and observe availability through the evaluation period.
+- Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 
 ## Source-dependent blockers
@@ -63,7 +68,7 @@ The Windows host already had PostgreSQL listening on `5432`. The local Compose s
 | Exact HTTP and WebSocket operation and payload definitions | Authoritative API specification and canonical examples |
 | Per-criterion test and point mapping, mandatory/good-to-have/bonus split | Official rubric and feature classification |
 | Official overrides to the documented T20, prediction and engagement defaults | Additional competition, prediction, chat and extended-feature rules where prescribed |
-| Verified repository eligibility and evaluation-period coverage | Actual public GitHub repository creation timestamp and hosting term, and the organizer's time zone if the cutoff comparison depends on it |
+| Evaluation-period coverage | Actual hosting term and observed availability |
 | Verified competition compliance and required disclosures | Official AI-assistance and project-ownership policy, and genuine project evidence |
 | Verified deployment operation and uptime | Actual hosting target and budget, deployed URL and recorded observations |
 

@@ -2,6 +2,21 @@
 .env
 .env.*
 !/.env.example
+.envrc
+.npmrc
+.netrc
+.pgpass
+.pg_service.conf
+.rediscli_history
+secrets/
+.secrets/
+credentials.json
+credentials.local.json
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
 
 # Dependencies and build output
 node_modules/
@@ -12,6 +27,19 @@ dist/
 *.tsbuildinfo
 next-env.d.ts
 /apps/api/src/generated/
+.cache/
+
+# Local database and Redis state
+postgres-data/
+pgdata/
+redis-data/
+appendonlydir/
+dump.rdb
+appendonly.aof*
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
 
 # Local verification output
 coverage/
@@ -19,6 +47,11 @@ playwright-report/
 blob-report/
 test-results/
 *.log
+*.log.*
+logs/
+*.tmp
+*.swp
+*.bak
 
 # Local workspace artifacts
 /work/

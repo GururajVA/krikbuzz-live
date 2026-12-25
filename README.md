@@ -8,6 +8,15 @@ The foundation uses Next.js and TypeScript for the web shell, Express for the AP
 
 The foundation includes a seeded fixture addressable by the public ID `demo`, with two fictional teams and 22 players. Simulation, live scores and fan interactions are later implementation phases. See [Project progress](docs/PROGRESS.md).
 
+| Directory | Purpose |
+| --- | --- |
+| `apps/web` | Next.js match centre shell and same-origin health bridge |
+| `apps/api` | Express API, Prisma migrations and demo seed, and BullMQ worker |
+| `packages/` | Shared contracts and TypeScript configuration |
+| `infrastructure/` | Docker build targets and local Compose services |
+| `tests/` | HTTP, integration and browser verification |
+| `docs/` | Requirements, design, development guide and progress |
+
 ## Start locally
 
 Use Docker Engine or Docker Desktop with the Compose plugin, then run from the repository root.
@@ -49,18 +58,24 @@ pnpm build
 
 For `pnpm test:integration`, set `TEST_DATABASE_URL` to a dedicated migrated test database and `TEST_REDIS_URL` to a test Redis service. The suite exercises real readiness, concurrent seed retries and a BullMQ job round trip. After building with the local dependencies up, run `pnpm exec playwright install chromium` once and `pnpm test:e2e` to verify the mobile screen, API bridge and retry behavior.
 
-For a production build use `pnpm build`. Inject runtime settings through the hosting environment and start compiled services with `pnpm start` and `pnpm worker:start`. Run `pnpm db:deploy` as a release step. Set `NODE_ENV=production`, explicit PostgreSQL and Redis URLs, a strong API `JWT_SECRET`, and the web's server-only `API_ORIGIN`. Configure `CORS_ORIGINS` only for approved HTTPS browser origins. The worker requires Redis configuration and does not require the signing secret or database credentials. The Compose file uses throwaway settings for local development.
+GitHub Actions runs the foundation check suite on pull requests and pushes to `main`, using dedicated PostgreSQL and Redis services. [CI workflow](.github/workflows/ci.yml).
+
+## Deploy the foundation
+
+Provision persistent PostgreSQL and Redis on the hosting platform. Build the workspace with `pnpm install --frozen-lockfile` and `pnpm build`, or build the `web`, `api`, `worker` and `db-tools` targets from the [Dockerfile](infrastructure/Dockerfile). Run `pnpm db:deploy` against the hosted database before starting the application. Run `pnpm db:seed` to provision the demo fixture on a fresh database. The seed can be rerun.
+
+For the host-based build, start the compiled applications with `pnpm start` and the worker with `pnpm worker:start`. Set `NODE_ENV=production`, inject the database and Redis URLs and a strong API `JWT_SECRET`, and configure the web's server-only `API_ORIGIN`. Set `CORS_ORIGINS` to the approved HTTPS browser origins. Give the worker its Redis URL. Use HTTPS ingress and check API readiness and the web health bridge after release. The local Compose file uses disposable development credentials. See [deployment architecture](ARCHITECTURE.md#unattended-deployment).
 
 ## Submission
 
 - Use a public GitHub repository created after December 21, 2026 at 12:00 a.m. Verify the host-recorded creation time and use the organizer's time zone if the comparison depends on it. Preserve the genuine commit history.
 - Provide a publicly accessible live URL. Host the application independently of the developer's computer, with automatic simulation and recovery, durable storage, and unattended operation through at least January 31, 2027.
-- Submit a description with exactly three lines and no more than 600 characters total. Draft it from the implementation and verified results before submission, following this template.
+- Submit a description with exactly three lines and no more than 600 characters total. Update this foundation-stage draft against the deployed release before submitting.
 
 ```text
-<What Krikbuzz Live does for users>
-<How the submitted application was built>
-<What would be improved next>
+Krikbuzz Live provides a mobile cricket match centre foundation with a seeded demo fixture and live service checks.
+Built with Next.js, Express, PostgreSQL, Prisma, Redis and BullMQ in a pnpm workspace, with Docker Compose and GitHub Actions.
+Next, add autonomous ball-by-ball scoring and durable WebSocket replay, then verify the hosted experience under load.
 ```
 
 The candidate should be able to explain each claim in the description and trace the implementation during the AI technical interview. Follow the competition's AI-assisted development and ownership rules. Report contributions and test results accurately.
