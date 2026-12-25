@@ -16,6 +16,14 @@
 - Updated the shared agent instructions so subsequent phases explain and document implementation decisions, algorithms, transactions, concurrency and security and keep the developer guide current.
 - Verified the required files, internal links, coverage of all 22 addendum requirements, unchanged original brief and prior test rows, and the three-line template and environment ignore behavior.
 
+### Implementation-ready architecture
+
+- Established the tracked monorepo directories for web, API, shared code, config, infrastructure, docs and tests. Workspace manifests, dependencies and executable source await Phase 1.
+- Specified frontend and server module boundaries, HTTP lifecycle, PostgreSQL ER model, stable `demo` identity and unique cycle and innings identity, transactions, durable outbox and safe recovery.
+- Specified exact, bounded replay through a single socket writer, Redis reconciliation, T20 and prediction rules, grounded AI and chat flows, security controls and unattended deployment.
+- Added the confirmed every-pair 50-client sub-second test and a 100,000-client planning model. Added a phase-by-phase dependency, acceptance and command matrix. Any actual capacity and timing claim awaits implementation and measured runs.
+- Verified the 26-file layout, 109 local links and anchors, structural syntax of eight Mermaid blocks, and traceability for 50 requirement IDs. Checked the original brief, submission rows and API inventory against the preceding commit, and independently checked the cricket example and sizing arithmetic. Diagram rendering was unavailable because the tool-only parser dependency could not be fetched.
+
 ## Pending
 
 - Incorporate the authoritative API contract and rubric when provided.
@@ -29,7 +37,7 @@
 | --- | --- |
 | Exact HTTP and WebSocket operation and payload definitions | Authoritative API specification and canonical examples |
 | Per-criterion test and point mapping, mandatory/good-to-have/bonus split | Official rubric and feature classification |
-| Definitive simulator, prediction and engagement policy | Additional competition, prediction, chat and extended-feature rules where prescribed |
+| Official overrides to the documented T20, prediction and engagement defaults | Additional competition, prediction, chat and extended-feature rules where prescribed |
 | Verified repository eligibility and evaluation-period coverage | Actual public GitHub repository creation timestamp and hosting term, and the organizer's time zone if the cutoff comparison depends on it |
 | Verified competition compliance and required disclosures | Official AI-assistance and project-ownership policy, and genuine project evidence |
 | Verified deployment operation and uptime | Actual hosting target and budget, deployed URL and recorded observations |

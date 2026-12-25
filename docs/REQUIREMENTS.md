@@ -2,7 +2,7 @@
 
 ## Source of truth
 
-The [original supplied brief](#original-problem-statement) and [official submission addendum](#official-submission-requirements) govern the project together. The identifiers below support traceability in the [test matrix](TEST_MATRIX.md). They carry no point values.
+The [original supplied brief](#original-problem-statement), [official submission addendum](#official-submission-requirements) and [technical design and acceptance requirements](#technical-design-and-acceptance-requirements) govern the project together. The identifiers below support traceability in the [test matrix](TEST_MATRIX.md). They carry no point values.
 
 ## Confirmed product scope
 
@@ -10,8 +10,8 @@ The [original supplied brief](#original-problem-statement) and [official submiss
 | --- | --- | --- |
 | R01 | Always-live match simulation | Cricket matches progress automatically and provide an ongoing live experience. |
 | R02 | Accurate ball-by-ball scorecards | Match events and scorecards agree with the innings and the outcome of each delivery. |
-| R03 | Sub-second updates | The live client receives score updates over native WebSockets. |
-| R04 | Reconnection and missed-event recovery | A returning client can recover deliveries and converge on authoritative match state. |
+| R03 | Sub-second updates | Every connected client in the required 50-client evaluation receives each committed ball within 1 second over native WebSockets. |
+| R04 | Reconnection and missed-event recovery | A returning client receives every missed ball in ascending durable sequence and converges on authoritative match state. |
 | R05 | Over-based predictions | Authenticated, authorized submissions are validated and locked on the server. |
 | R06 | Real-time leaderboards | Rankings derive from actual settled predictions and update live. |
 | R07 | AI-moderated fan chat | Fan messages receive a real moderation decision before public distribution. |
@@ -75,15 +75,28 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 | M03 | Keep [Developer guide](DEVELOPER_GUIDE.md) synchronized with the actual implementation. Cover module responsibilities, important functions and their purposes, request and event flows, critical algorithms, design decisions, common failure scenarios, debugging instructions, technical trade-offs and relevant source-code references. |
 | M04 | Throughout implementation, explain significant technical decisions, complex algorithms, database transactions, concurrency handling and security mechanisms. Integrate the addendum into subsequent phases and preserve existing implementation. |
 
+## Technical design and acceptance requirements
+
+| ID | Requirement |
+| --- | --- |
+| T01 | Measure every client-ball pair across 50 connected clients from durable server commit to receipt of the complete WebSocket message carrying the ball. Preserve the original sub-second constraint. |
+| T02 | Reconnection returns all missed balls in ascending sequence, including deliveries committed during reconnect. Duplicated or reordered Redis notices and process restart cannot create a permanent gap. |
+| T03 | Public match ID `demo` stays stable across cycles. Each cycle, innings and over window has a distinct internal identity, and the score cursor never resets. |
+| T04 | Support horizontal scaling of HTTP and WebSocket processes. Use durable synchronization for competing simulator instances, concurrent predictions at the cutoff, settlement retries, concurrent chat across instances and restarts. |
+| T05 | Provide an explicit planning estimate and verification approach for 100,000 concurrent fans. Performance claims require a real load run and measured topology. |
+| T06 | Specify an internally consistent simplified T20 simulation, supported cricket outcomes and excluded rules. Define provisional adjacent-bucket scoring, incomplete-over outcomes and cycle-scoped prediction behavior. |
+| T07 | Simulation progress remains independent of LLM latency, errors and rate limits. |
+| T08 | Create a documented monorepo layout and implementation-ready architecture for data, frontend, backend, HTTP, WebSocket, scoring, recovery, predictions, AI, chat, Redis, scaling, security and deployment. Provide ordered implementation phases with acceptance, dependencies and commands. |
+
 ## Open questions and provisional assumptions
 
 | ID | Open input | Working assumption and impact |
 | --- | --- | --- |
 | A01 | Exact HTTP and WebSocket contracts, including evaluator fixtures | [API contract](API_CONTRACT.md) records the missing fields. Public routes, payloads and protocol behavior depend on this input. Independent domain and infrastructure work can proceed in a later authorized phase. |
 | A02 | Official rubric, core/bonus allocation and good-to-have list | Prioritize correctness, recovery and concurrency, then engagement and AI. Plan push, offline and voice as explicitly requested scope whose rubric tier remains open. |
-| A03 | Match format, cadence, schedule, data set and rules for exceptional outcomes | Start planning around seedable T20-style simulations with successive fixtures, configurable cadence and a deterministic test clock. Confirm the cricket rules and support boundaries before encoding competition policy. |
-| A04 | Prediction categories, allowed edits, cutoff, points, tie-breaks and leaderboard scope | Plan an upcoming-over window. Coordinate submission and first delivery through PostgreSQL so acceptance cannot race the cutoff. Treat scoring, edit rules and ranking as policy that requires definition. |
-| A05 | Latency measurement, concurrency target and replay retention | Use a provisional p95 target below 1 second from PostgreSQL commit to client application under a documented representative workload. Record tail latency, gaps and recovery separately. Confirm evaluator conditions and the retention window. |
+| A03 | Exact fixture inputs, cadence, roster data and applicable exceptions | Use the [simplified T20 design](CRICKET_RULES.md) with seeded cycles and a deterministic test clock. Record the actual cadence and fixtures in evaluation runs. |
+| A04 | Official prediction categories, points, tie-breaks, leaderboard scope and wire-level identity | Use the [provisional prediction rules](CRICKET_RULES.md#over-predictions-and-ranking) with an upcoming-over window, a shared/exclusive lock boundary and cycle-scoped ranking. The official policy and contract supersede defaults when supplied. |
+| A05 | Evaluator fixtures, socket protocol and any replay retention beyond the evaluation window | Enforce all-pair 50-client delivery, report max and percentiles, and compare complete ordered history against committed rows. Keep all score events queryable through evaluation. See [Real-time verification](REALTIME.md#acceptance-verification). |
 | A06 | Chat rules, access, retention and moderation verdicts | Plan per-match chat with authenticated posting, moderation before public display and explicit handling for delayed or unavailable verdicts. Confirm profiles, roles, categories, retention and appeals if required. |
 | A07 | AI models, budget, question scope and required response format | Plan a server-side Gemini/Groq provider choice, with match-scoped committed evidence and abstention when evidence is insufficient. Confirm provider credentials and the live verification budget during AI integration. |
 | A08 | Push triggers, offline depth, voice scope and supported browsers | Plan opt-in Web Push, a timestamped cached public scorecard and voice-assisted match Q&A with a text path. Confirm the required triggers, retention and browser/device matrix before implementation. |

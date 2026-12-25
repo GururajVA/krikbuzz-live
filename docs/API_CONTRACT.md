@@ -18,6 +18,14 @@ This inventory defines what to locate in the source specification. Capability na
 | Grounded Q&A | Ask a match question and receive a grounded answer | Request and response schemas, evidence format, insufficient-data behavior, job status or streaming behavior and limits |
 | Push, offline and voice | Subscribe to push and use cached scorecards or voice features where required | Any prescribed subscription and preference endpoints, trigger payloads, cache scope and voice interaction protocol |
 
+## Confirmed behavior and internal adapters
+
+- The public demo match identifier is exactly `demo`. Resolve it to one stable match aggregate before reading current or archived cycle data. Internal innings and prediction window identifiers are unique across cycles.
+- Every connected client in the 50-client evaluation must receive each committed ball within 1 second. Resume replays every missed ball in durable ascending order. Internally the public match stream uses an exact integer sequence that survives rollover. Keep precision through the transport mapper and adapt the external cursor spelling and encoding once supplied. See [Real-time design](REALTIME.md).
+- Parse and validate wire input in the HTTP or WebSocket adapter. Resolve an authorized principal, validate request and resource scope, invoke a typed use case, and map the resulting read projection or committed decision to the prescribed wire response. [HTTP request lifecycle](ARCHITECTURE.md#http-request-lifecycle).
+- Internally a prediction command always binds to one immutable cycle and over window, and the server enforces the deadline. If a supplied contract names only the stable `demo` alias and a repeating over number, clarify how its target window is identified before wiring public writes across rollover. Preserve every prescribed input and behavior.
+- Exact paths, HTTP status mappings, WebSocket fields and authentication transport remain source-dependent. Keep internal outcomes, DB keys, Redis channels and proposed client component names independent of the evaluator interface.
+
 ## Transcription checklist
 
 For each HTTP operation, record the exact method and case-sensitive path, authorization and headers, path and query constraints, request body, response body and status for each outcome, and any pagination, idempotency or rate-limit semantics. Preserve required and optional fields, field casing, nullability, enum values and units.

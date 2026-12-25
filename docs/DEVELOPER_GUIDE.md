@@ -4,6 +4,8 @@
 
 The repository contains planning documentation. The modules and operations below describe the intended design. Module names are responsibilities, and operation labels describe behavior. Implementation paths, function names, commands and test results will be added as they exist.
 
+The planned entry points live under `apps/web` and `apps/api`, pure types and rules under `packages/shared`, and tooling defaults under `packages/config`. Integration, browser and load evidence live under `tests`. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
+
 ## Modules and important operations
 
 | Module | Responsibility | Planned operations |
@@ -27,13 +29,15 @@ The repository contains planning documentation. The modules and operations below
 
 The scoring reducer tracks the event cursor, delivery attempt and legal ball count separately. This keeps replay ordering independent of how an over counts deliveries. Verify edge cases against the applicable competition rules and compare a rebuilt scorecard with the transactional projection.
 
+For a demo rollover, trace the stable match aggregate and `demo` public ID to the new `match_cycles` record and distinct innings records. The score cursor continues even when inning and over ordinals restart. Walk through a wide, no-ball, end-of-over strike swap and chase-ending extra using the [worked cricket examples](CRICKET_RULES.md#worked-examples). Match each transition to transaction and uniqueness constraints in the [data model](DATA_MODEL.md).
+
 ### Scorecard read and WebSocket recovery
 
-A snapshot pairs the scorecard with the cursor from the same database view. On subscription, the gateway starts buffering live updates before it captures the replay boundary. It reads committed events after the client's cursor through that boundary, drains buffered events in order and deduplicates overlaps. On an open connection, periodic reconciliation and subscriber recovery address missing notifications even if a later event never arrives. Buffer limits prevent slow subscribers from exhausting memory, and cursor resync behavior follows the supplied contract. Public and private data visibility must be consistent across snapshots, replay and live delivery.
+A snapshot pairs the scorecard with the cursor from the same database view. On subscription, the gateway starts buffering live notices before it captures the replay boundary from the primary. It reads committed events after the client's cursor through that boundary, drains buffered events in order and deduplicates overlaps. The same writer owns both paths. On an open connection, periodic reconciliation and subscriber recovery address missing notices even if a later event never arrives. Buffer limits prevent slow subscribers from exhausting memory, and cursor resync behavior follows the supplied contract. Public and private data visibility must be consistent across snapshots, replay and live delivery. For the 50-client run, trace a specific committed ball to all 50 complete-message receipts, independently of UI rendering. [Real-time acceptance](REALTIME.md#acceptance-verification).
 
 ### Prediction submission and settlement
 
-The API validates identity, authorization and the payload. In the write transaction, the server coordinates with the same database record used by the window-closing transition and rechecks the authoritative cutoff after acquiring the lock. This prevents a request that waited for the lock from relying on an earlier eligibility decision. Database constraints enforce the approved duplicate and edit rules. Settlement uses committed over facts and a unique settlement identity, so concurrent workers and retries cannot count a prediction twice. Publish the ranking only after the settlement commits.
+The API validates identity, authorization and the payload. In the write transaction it takes a shared lock on the same over row that simulation locks exclusively at its first attempt and end. Read the database wall clock after acquisition and reject a new prediction at or after cutoff. Unique `(over_id, user_id)` makes the choice immutable and an identical retry a no-write read. Settlement uses committed over facts and a unique settlement identity, so concurrent workers and retries cannot count a prediction twice. Publish the ranking revision only when the whole over is finalized.
 
 ### Grounded AI and private moderation
 
@@ -51,6 +55,8 @@ Background jobs bind to a committed delivery, innings or match snapshot. They re
 | Server trust boundaries | Validate and authorize on every protected HTTP or WebSocket path. Keep provider credentials and session secrets server-side, redact logs and use safe examples for public configuration. Session transport and cross-origin policy follow the confirmed contract. |
 
 See the [architecture](../ARCHITECTURE.md), [design decisions](DECISIONS.md) and [API contract](API_CONTRACT.md).
+
+For interview preparation, explain why the application uses a primary replay head instead of Redis delivery order, how one over can accept independent users under shared locks, how the relay survives a crash between publication and acknowledgment, and why a slow or failing provider cannot affect simulation. Use the implementation's eventual source locations and measured results to support these explanations.
 
 ## Failure scenarios and debugging
 

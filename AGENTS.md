@@ -11,6 +11,12 @@ Krikbuzz Live is a mobile-first, simulated cricket match centre. Follow the user
 | [API contract](docs/API_CONTRACT.md) | Status of the authoritative HTTP and WebSocket interface and the fields needed to finish it |
 | [Architecture](ARCHITECTURE.md) | Proposed system design and unattended deployment architecture |
 | [Architecture detail](docs/ARCHITECTURE.md) | Detailed service boundaries, data flows, reliability controls and version baseline |
+| [Data model](docs/DATA_MODEL.md) | ER diagram, relational constraints, replay identity and transaction boundaries |
+| [Cricket rules](docs/CRICKET_RULES.md) | Simplified T20 and provisional prediction and settlement policies |
+| [Real-time design](docs/REALTIME.md) | WebSocket lifecycle, no-gap replay and the all-pair 50-client acceptance test |
+| [Capacity and deployment](docs/CAPACITY.md) | Scaling assumptions, host topology and unattended operation |
+| [Engagement pipelines](docs/ENGAGEMENT.md) | Grounded AI, commentary and chat workflows |
+| [Security](docs/SECURITY.md) | Trust boundaries, threat controls and security verification |
 | [Implementation plan](docs/IMPLEMENTATION_PLAN.md) | Phase order, dependencies and evidence to collect |
 | [Decisions](docs/DECISIONS.md) | Decision rationale and trade-offs |
 | [Test matrix](docs/TEST_MATRIX.md) | Requirement coverage and verification evidence |
@@ -22,6 +28,7 @@ The original problem statement, official submission addendum, and supplied contr
 
 - Preserve exact public API behavior. Run authentication, authorization, Zod validation and prediction locking on the server. Keep provider keys, database credentials and server secrets out of client payloads, bundles and logs.
 - Store match events and authoritative state in PostgreSQL. Derive scorecards, prediction results and rankings from persisted facts. Design ordered replay, duplicate handling, worker retries and concurrent writes as part of the normal flow.
+- Preserve the stable public ID `demo` and never restart its score-stream sequence at rollover. Bind writes to immutable fixture, innings and window identities. Verify ascending replay and every connected client-ball pair under the 50-client threshold.
 - Keep model calls off match simulation and scoreboard delivery. Ground AI output in committed match facts and render statistics from verified data. Use working services for mandatory features and show accurate degraded states on failure.
 - Build mobile-first, accessible flows with loading, empty, error and success states. Keep code modular, typed and reusable. Prefer existing code and dependencies where they meet the requirement.
 - Add meaningful tests with each feature. Preserve existing behavior and assertions. Verify through real entry points before claiming a feature works. Prioritize mandatory scope before bonus work.

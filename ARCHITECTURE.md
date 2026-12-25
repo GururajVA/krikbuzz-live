@@ -1,6 +1,17 @@
 # Krikbuzz Live architecture
 
-Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. Product and submission obligations are in [Requirements](docs/REQUIREMENTS.md), public protocol details are tracked in the [API contract](docs/API_CONTRACT.md), and package selections and lower-level design are in [Detailed architecture](docs/ARCHITECTURE.md).
+Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
+
+| Design area | Detailed reference |
+| --- | --- |
+| Module interfaces, frontend tree, HTTP lifecycle and versions | [Detailed architecture](docs/ARCHITECTURE.md) |
+| Entity relationships, constraints, indexes, transactions and recovery | [PostgreSQL data model](docs/DATA_MODEL.md) |
+| T20 scoring, fixture cycles and prediction policies | [Cricket and prediction rules](docs/CRICKET_RULES.md) |
+| WebSocket lifecycle, Redis notices, exact replay and timing | [Real-time design](docs/REALTIME.md) |
+| Grounded AI, commentary and fan moderation | [Engagement pipelines](docs/ENGAGEMENT.md) |
+| Trust boundaries and defensive checks | [Security and threat model](docs/SECURITY.md) |
+| Deployment, 50-client verification and 100,000-client sizing | [Capacity and deployment](docs/CAPACITY.md) |
+| Product and submission obligations, exact public interface status | [Requirements](docs/REQUIREMENTS.md), [API contract](docs/API_CONTRACT.md) |
 
 ## System boundaries
 
@@ -15,8 +26,9 @@ Krikbuzz Live is a mobile-first cricket match centre designed for always-live si
 
 ```mermaid
 flowchart LR
-    Browser["Browser"] --> Web["Next.js web"]
-    Browser <-->|HTTPS and WSS| Gateway["Express API and ws gateway"]
+    Browser["Browser"] <-->|HTTPS and WSS| Edge["TLS ingress and load balancer"]
+    Edge --> Web["Next.js web"]
+    Edge <--> Gateway["Express API and ws replicas"]
     Gateway <--> DB[("PostgreSQL")]
     Simulator["Simulator"] -->|Delivery transaction| DB
     DB -->|Committed outbox work| Relay["Relay"]
@@ -29,11 +41,11 @@ flowchart LR
 
 ## State transitions and real-time delivery
 
-1. On startup, the simulator reads the persisted schedule, current fixture, next due delivery and committed position. The same scheduling loop handles recovery and normal operation. It advances due matches and starts successors according to the confirmed cadence and competition rules.
+1. On startup, the simulator reads the persisted schedule, current fixture, next due delivery and committed position. The same loop handles recovery and normal operation. The public match stays `demo`. Each cycle and innings gets a new immutable ID, and the match's ordered score stream continues across the boundary.
 2. Serialize competing writes per match. In one PostgreSQL transaction, verify the expected simulator position, reserve the next ordered event position, append the delivery under a unique logical key, update the projection and simulator state, and record the outbox intent. A deterministic reducer tracks legal balls separately from delivery attempts and derives scorecards and results from persisted cricket facts.
 3. Relay committed events asynchronously. Publication and job dispatch each track progress and retry with stable identities. Consumers can see work more than once. Unique keys and transactions ensure that retries produce one durable effect. Reconciliation can redeliver work after a relay crash or Redis restart.
-4. For resumption, buffer live updates before capturing the replay boundary. Replay persisted events after the client cursor through that boundary, then drain and deduplicate buffered events. Normal delivery also checks for gaps. A consistent snapshot and cursor support resync when required by the contract. Heartbeats, bounded buffers and jittered reconnects handle dead or slow connections.
-5. Serialize a prediction submission with the authoritative over window transition. Recheck the cutoff after acquiring the coordination lock where time is part of the rule. Settle eligible predictions from committed over facts and publish leaderboard revisions after settlement commits. Recover and compare standings from the settlement ledger.
+4. Before reading PostgreSQL's committed high-water mark, register the resuming session and buffer live notices. Send every missed event in ascending order, then drain the pending suffix through the same writer. Bounded periodic reconciliation also finds a lost last notification without waiting for another ball. Redis failures cannot remove committed history.
+5. Take a shared lock on the prediction window for submission and an exclusive lock for the first attempted delivery and terminal transition. Check the deadline against the database clock after acquiring the lock. Enforce one vote per user and window, derive points from the terminal over facts and publish a ranking revision only after settlement is finalized.
 
 Atomic scorecard updates cost transaction time and per-match coordination. They give reads a consistent score through a known event cursor and prevent partial delivery writes. Redis fan-out keeps the live path fast while replay and reconciliation add bounded database work. Measure lock wait, delivery latency and replay load before changing this balance.
 
@@ -58,4 +70,6 @@ The public HTTPS application and WSS gateway must remain operational independent
 
 ## Release verification
 
-Verify the public endpoints from an independent client. Observe fixture progress after restarting the simulator and infrastructure without a site visit. Exercise WebSocket idle connections, reconnect and replay, and check event and scorecard consistency across releases and restoration. Simulate provider rate limits and budget exhaustion while measuring score progression. Record the target, runs, outcomes and limits in [Progress](docs/PROGRESS.md) and [Test matrix](docs/TEST_MATRIX.md). Keep implementation walkthroughs and source references in the [Developer guide](docs/DEVELOPER_GUIDE.md).
+Verify public endpoints from an independent client. The 50-client run must deliver every committed ball to every connected client within 1 second, measured conservatively from the database commit to complete WebSocket receipt. Exact reconnect tests compare all missed balls with the database sequence, including changes during replay and cycle rollover. The [100,000-client model](docs/CAPACITY.md) estimates bandwidth, gateway count, replay load and hosted cost for later validation.
+
+Observe fixture progress after restarting the simulator and infrastructure without a site visit. Verify idle sockets and committed data across releases and restoration. Exercise provider timeouts and budget exhaustion while measuring actual score progression. Record evidence in [Progress](docs/PROGRESS.md) and [Test matrix](docs/TEST_MATRIX.md). Maintain source references and reasoning in the [Developer guide](docs/DEVELOPER_GUIDE.md).

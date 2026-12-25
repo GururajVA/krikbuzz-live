@@ -6,7 +6,7 @@ The planned stack uses Next.js and TypeScript for the web app, Express and nativ
 
 ## Project status
 
-The project is in the documentation phase. Application setup and verification are pending, along with the public GitHub repository URL, live deployment URL, and operational evidence. See [Project progress](docs/PROGRESS.md).
+The technical design and workspace layout are ready. Application setup and runtime verification are pending, along with the public GitHub repository URL, live deployment URL, and operational evidence. See [Project progress](docs/PROGRESS.md).
 
 ## Submission
 
@@ -26,6 +26,7 @@ The candidate should be able to explain each claim in the description and trace 
 
 - Product scope, delivery constraints, and submission requirements. [Requirements](docs/REQUIREMENTS.md)
 - Service responsibilities, transactions, live recovery, and deployment design. [Architecture](ARCHITECTURE.md)
+- Database model, scoring rules and delivery verification. [Data model](docs/DATA_MODEL.md) · [Cricket rules](docs/CRICKET_RULES.md) · [Real-time design](docs/REALTIME.md)
 - Implementation walkthrough and technical interview preparation. [Developer guide](docs/DEVELOPER_GUIDE.md)
 - Phase deliverables and evidence. [Implementation plan](docs/IMPLEMENTATION_PLAN.md) · [Test matrix](docs/TEST_MATRIX.md)
 - Shared coding-agent instructions. [AGENTS.md](AGENTS.md) · [GEMINI.md](GEMINI.md)
