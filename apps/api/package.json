@@ -13,6 +13,7 @@
     "relay:dev": "pnpm db:generate && tsx watch --env-file-if-exists=../../.env src/relay.ts",
     "relay:start": "node --env-file-if-exists=../../.env --enable-source-maps dist/relay.js",
     "load:ws": "tsx test-support/realtime-load.ts",
+    "ai:smoke": "tsx --env-file-if-exists=../../.env test-support/ai-smoke.ts",
     "build": "pnpm db:generate && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:generate": "prisma generate",

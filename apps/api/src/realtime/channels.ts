@@ -5,6 +5,7 @@ export const noticeSchema = z.union([
   z.strictObject({ version: z.literal(1), seq: position }),
   z.strictObject({ version: z.literal(1), predictionRevision: position }),
   z.strictObject({ version: z.literal(1), chatSeq: position }),
+  z.strictObject({ version: z.literal(1), intelligenceRevision: position }),
 ]);
 
 export function scoreChannel(prefix: string, matchId: string) {

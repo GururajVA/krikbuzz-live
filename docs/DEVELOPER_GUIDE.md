@@ -2,7 +2,7 @@
 
 ## Current status
 
-The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication. M2 adds the simulator and scorecards. M3 and G1 add ordered WebSockets and horizontal delivery. M4 implements prediction windows and live standings. M5 adds real-time moderated fan chat. [Progress](PROGRESS.md) records executed verification.
+The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication. M2 adds the simulator and scorecards. M3 and G1 add ordered WebSockets and horizontal delivery. M4 implements prediction windows and live standings. M5 adds moderated fan chat. M6 and G2 add commentary, innings highlights and grounded match questions. [Progress](PROGRESS.md) records executed verification.
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
@@ -67,13 +67,24 @@ The API defaults to loopback port 4000 and logs at `info`. Production configurat
 
 The LLM call happens before the transaction and holds no database locks. Approval creates one row with the sender's display name, its creation timestamp and the next room sequence. A retry with a UUID reuses the committed row even if its original HTTP response was lost. The Redis lease reduces repeated provider calls. The database unique key and lookup under the chat head lock protect the write even when that lease expires. Because the matched room uses the permanent public match identity, its history continues across demo cycles.
 
+### M6 and G2 intelligence modules
+
+| Module | Responsibility and entry points |
+| --- | --- |
+| Provider transport | `createAIProvider` sends separate trusted policy and untrusted data and parses the vendor response envelope. `createAIRunner` enforces reservation, concurrency and deadline before validating a plan. [Provider](../apps/api/src/ai/provider.ts), [runner](../apps/api/src/ai/runtime.ts). |
+| Durable worker | The delivery trigger records commentary and terminal innings jobs. `claimIntelligenceJob` takes an expiring lease with `SKIP LOCKED`. `processIntelligenceJob` loads the source ball and calls the provider with no transaction held. `finishIntelligenceJob` checks the lease token, saves the result and commits a revision. [Migration](../apps/api/prisma/migrations/20261226060000_intelligence/migration.sql), [worker jobs](../apps/api/src/ai/jobs.ts). |
+| Editorial rendering | `planCommentary` asks the model for an emphasis and renders the line from ball data. `planSummary` validates exactly three distinct evidence IDs before rendering their verified sentences. Fallback carries a separate source and can upgrade later. [Editorial rules](../apps/api/src/ai/editorial.ts). |
+| Ask the Match | `readAnswerSnapshot` pins the fixture roster, innings projections and over totals in repeatable read. `answerMatch` maps the question to an allowlisted intent and constructs the answer from those facts. Model output has no fields for free-form text or numbers. [Answers](../apps/api/src/ai/answer.ts), [HTTP routes](../apps/api/src/ai/router.ts). |
+| Browser and notifications | `MatchIntelligence` keeps the latest result per source ball and identifies scorecard fallback. The gateway reads intelligence revision pages after a Redis notice or primary reconciliation. [Browser panel](../apps/web/app/match-intelligence.tsx), [gateway](../apps/api/src/realtime/gateway.ts). |
+
+For delayed commentary, compare its lease and available time with the backlog log. The score outbox and intelligence queue have independent workers and locks. Check provider configuration, quotas and Redis reservation budgets if fallback persists. Use `pnpm ai:smoke` with a private key for a direct provider check. When the score changes while the API classifies a question, verify the answer against the originally captured head. [Examples](ENGAGEMENT.md#verified-examples).
+
 ### Planned domain modules
 
 | Module | Responsibility | Planned operations |
 | --- | --- | --- |
 | Web match centre | Render mobile scorecard and engagement flows with TanStack Query server state and Zustand connection and UI state. | Load the initial scorecard, apply ordered live updates, resume from the last applied cursor, and surface pending, stale or failed views. |
 | Express API and WebSocket gateway | Enforce transport contracts, validate inputs and authorize each protected action or subscription. | Resolve the authenticated identity, read a consistent snapshot, register a subscription, replay missed events and hand off to live updates. |
-| AI workers | Run bounded Gemini or Groq tasks for commentary, answers and innings summaries. | Load source facts, call the provider under task limits, validate evidence and persist the result or failure state. |
 | Client extensions | Offer required push, offline scorecard and voice flows within browser capabilities. | Manage opt-in push subscriptions, display timestamped public cached scorecards and pass voice input through the supported match Q&A flow. |
 
 ## Request and event flows

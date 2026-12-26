@@ -45,6 +45,15 @@ const optionalSetting = <T>(schema: z.ZodType<T>) =>
     schema.optional(),
   );
 
+const aiSettings = {
+  AI_PROVIDER: optionalSetting(z.enum(['gemini', 'groq'])),
+  GEMINI_MODEL: optionalSetting(z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/)),
+  GEMINI_API_KEY: optionalSetting(z.string().max(1024)),
+  GROQ_MODEL: optionalSetting(z.string().regex(/^[a-zA-Z0-9._/-]{1,100}$/)),
+  GROQ_API_KEY: optionalSetting(z.string().max(1024)),
+  AI_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
+};
+
 const apiSchema = z
   .object({
     NODE_ENV: nodeEnvironment,
@@ -67,11 +76,9 @@ const apiSchema = z
           .filter(Boolean),
       ),
     LOG_LEVEL: logLevel,
-    AI_PROVIDER: optionalSetting(z.enum(['gemini', 'groq'])),
-    GEMINI_MODEL: optionalSetting(z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/)),
-    GEMINI_API_KEY: optionalSetting(z.string().max(1024)),
-    GROQ_MODEL: optionalSetting(z.string().regex(/^[a-zA-Z0-9._/-]{1,100}$/)),
-    GROQ_API_KEY: optionalSetting(z.string().max(1024)),
+    ...aiSettings,
+    AI_ASK_CONCURRENCY: positiveInteger(1, 32, 6),
+    AI_ASK_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 30),
     CHAT_MODERATION_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
     CHAT_MODERATION_CONCURRENCY: positiveInteger(1, 64, 12),
   })
@@ -100,6 +107,11 @@ const workerSchema = z.object({
     .regex(/^[a-zA-Z0-9_-]{1,64}$/)
     .default('krikbuzz'),
   WORKER_CONCURRENCY: positiveInteger(1, 64, 2),
+  DATABASE_URL: databaseUrl,
+  REALTIME_CHANNEL_PREFIX: realtimePrefix,
+  ...aiSettings,
+  AI_JOB_CONCURRENCY: positiveInteger(1, 16, 4),
+  AI_JOB_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 60),
 });
 
 function parseEnvironment<T>(schema: z.ZodType<T>, input: NodeJS.ProcessEnv): T {

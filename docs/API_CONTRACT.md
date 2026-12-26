@@ -2,7 +2,7 @@
 
 ## Status
 
-The health, authentication, match operations, public WebSocket, prediction, leaderboard and fan chat operations below are implemented. Remaining contract details are pending. See the [original brief](REQUIREMENTS.md#original-problem-statement).
+The health, authentication, match operations, public WebSocket, prediction, leaderboard, fan chat and grounded intelligence operations below are implemented. Remaining contract details are pending. See the [original brief](REQUIREMENTS.md#original-problem-statement).
 
 ## Foundation health operations
 
@@ -75,6 +75,17 @@ Invalid input returns 400, missing or invalid tokens return 401 and unknown room
 
 The existing match socket also sends `{"type":"chat","matchId":"demo","seq":1,"authorName":"Fan","text":"Great shot","createdAt":"2026-12-25T12:00:00.000Z"}`. Without a chat cursor the socket streams new approved messages from the committed chat head at admission. Append `&chatSince=<last-applied-chat-seq>` to recover older missed chat messages in ascending order. Use `0` to request full chat replay. `since` continues to refer to balls. Clients can combine HTTP history and live chat by message sequence. [Shared chat schemas](../packages/shared/src/chat.ts).
 
+## M6 and G2 match intelligence
+
+| Operation | Request and response |
+| --- | --- |
+| `POST /api/matches/:id/ask` | Exact JSON `{"question":"Who is the top scorer?"}`. HTTP 200 returns exactly `{"answer":"..."}`. Guest access is public. If supplied, a Bearer token must verify. Input is trimmed and limited to 300 characters. |
+| `GET /api/matches/:id/intelligence?seq=<seq>` | Public HTTP 200 `{"updates":[...]}`. Without a sequence it returns up to 40 latest available commentary lines from the current fixture and up to four recent innings summaries across fixtures. A positive `seq` returns the persisted latest results attached to that delivery, including historical deliveries. An empty result is `{"updates":[]}`. |
+
+Invalid inputs, attempts to override instructions and requests for private information return 400. Invalid Bearer credentials return 401, an unknown match returns 404, and the ninth guest or thirteenth signed-in request within its one-minute window returns 429 with `Retry-After`. Redis admission failure returns 503. A model failure uses the deterministic answer or a clear statement that evidence is unavailable. The score stream remains available.
+
+`commentary` frames contain `{type,matchId,cycleId,inningsId,seq,revision,source,text}`. `innings_summary` frames contain `{type,matchId,cycleId,inningsId,seq,revision,source,innings,highlights}`. Highlights always contain three entries. `seq` points to the source ball, while `revision` orders committed intelligence updates and can advance even when the same ball upgrades from `fallback` to `generated`. Clients may append `&intelligenceSince=<last-applied-revision>` to the match WebSocket URL for ordered auxiliary replay. Without that parameter the socket streams future intelligence updates. Use the history endpoint to bootstrap. [Wire schemas](../packages/shared/src/intelligence.ts).
+
 ## Remaining contract details
 
 This inventory identifies details that may follow from the source specification.
@@ -87,8 +98,8 @@ This inventory identifies details that may follow from the source specification.
 | Predictions | M4 eligible windows, fan-only submissions and settlement | Additional historical views or tournament policy where prescribed |
 | Leaderboards | M4 current fixture rankings and WebSocket updates | Other scopes or pagination where prescribed |
 | Fan chat | M5 submission, moderation, history and live events | Any official extensions to chat policy or presentation |
-| AI commentary and summaries | Receive generated output associated with a delivery or innings | Transport or endpoint, identifiers, pending and failure semantics, output shape, language and freshness |
-| Grounded Q&A | Ask a match question and receive a grounded answer | Request and response schemas, evidence format, insufficient-data behavior, job status or streaming behavior and limits |
+| AI commentary and summaries | M6 per-delivery commentary and three grounded highlights per completed innings | Any official language and formatting extensions |
+| Grounded Q&A | G2 Ask the Match with deterministic fact rendering | Any official extensions to supported intents or evidence formats |
 | Push, offline and voice | Subscribe to push and use cached scorecards or voice features where required | Any prescribed subscription and preference endpoints, trigger payloads, cache scope and voice interaction protocol |
 
 ## Confirmed behavior and internal adapters

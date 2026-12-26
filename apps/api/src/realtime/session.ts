@@ -5,9 +5,11 @@ export function createScoreSession(
   socket: WebSocket,
   since: bigint,
   chatSince: bigint,
+  intelligenceSince: bigint,
   read: (after: bigint, through: bigint) => Promise<Frame[]>,
   readPredictions: (after: bigint, through: bigint) => Promise<Frame[]>,
   readChat: (after: bigint, through: bigint) => Promise<Frame[]>,
+  readIntelligence: (after: bigint, through: bigint) => Promise<Frame[]>,
   remove: () => void,
   onReadError: () => void,
   heartbeatMs: number,
@@ -19,6 +21,8 @@ export function createScoreSession(
   let predictionTarget = 0n;
   let chatCursor = chatSince;
   let chatTarget = chatSince;
+  let intelligenceCursor = intelligenceSince;
+  let intelligenceTarget = intelligenceSince;
   let replayThrough: bigint | undefined;
   let initialized = false;
   let pumping = false;
@@ -50,7 +54,13 @@ export function createScoreSession(
     try {
       while (socket.readyState === WebSocket.OPEN && hasWork()) {
         const stream =
-          cursor < target ? 'balls' : predictionCursor < predictionTarget ? 'predictions' : 'chat';
+          cursor < target
+            ? 'balls'
+            : predictionCursor < predictionTarget
+              ? 'predictions'
+              : chatCursor < chatTarget
+                ? 'chat'
+                : 'intelligence';
         const through =
           replayThrough !== undefined && cursor < replayThrough ? replayThrough : target;
         const frames =
@@ -58,13 +68,16 @@ export function createScoreSession(
             ? await read(cursor, through)
             : stream === 'predictions'
               ? await readPredictions(predictionCursor, predictionTarget)
-              : await readChat(chatCursor, chatTarget);
+              : stream === 'chat'
+                ? await readChat(chatCursor, chatTarget)
+                : await readIntelligence(intelligenceCursor, intelligenceTarget);
         for (const frame of frames) {
           if (socket.readyState !== WebSocket.OPEN) return;
           await send(frame);
           if (stream === 'balls') cursor = frame.seq;
           else if (stream === 'predictions') predictionCursor = frame.seq;
-          else chatCursor = frame.seq;
+          else if (stream === 'chat') chatCursor = frame.seq;
+          else intelligenceCursor = frame.seq;
         }
       }
     } catch (error) {
@@ -80,7 +93,12 @@ export function createScoreSession(
   }
 
   function hasWork() {
-    return cursor < target || predictionCursor < predictionTarget || chatCursor < chatTarget;
+    return (
+      cursor < target ||
+      predictionCursor < predictionTarget ||
+      chatCursor < chatTarget ||
+      intelligenceCursor < intelligenceTarget
+    );
   }
 
   function wake() {
@@ -101,14 +119,15 @@ export function createScoreSession(
 
   return {
     close,
-    notify(head: bigint, revision: bigint, chatHead: bigint) {
+    notify(head: bigint, revision: bigint, chatHead: bigint, intelligenceHead: bigint) {
       if (head > target) target = head;
       if (revision > predictionTarget) predictionTarget = revision;
       if (chatHead > chatTarget) chatTarget = chatHead;
+      if (intelligenceHead > intelligenceTarget) intelligenceTarget = intelligenceHead;
       wake();
     },
-    begin(head: bigint, revision: bigint, chatHead: bigint) {
-      if (since > head || chatSince > chatHead) {
+    begin(head: bigint, revision: bigint, chatHead: bigint, intelligenceHead: bigint) {
+      if (since > head || chatSince > chatHead || intelligenceSince > intelligenceHead) {
         close(1008, 'Cursor ahead of committed match');
         return;
       }
@@ -117,6 +136,7 @@ export function createScoreSession(
       predictionCursor = revision > 0n ? revision - 1n : 0n;
       if (revision > predictionTarget) predictionTarget = revision;
       if (chatHead > chatTarget) chatTarget = chatHead;
+      if (intelligenceHead > intelligenceTarget) intelligenceTarget = intelligenceHead;
       initialized = true;
       if (head > target) target = head;
       wake();

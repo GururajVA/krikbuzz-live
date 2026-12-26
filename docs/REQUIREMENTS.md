@@ -96,6 +96,14 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 - Reject disallowed messages with HTTP 422. On timeout, provider unavailability or an invalid result, return a temporary service error. Withhold the message from persistence, broadcast and history in both cases. Set timeouts and keep sensitive data out of logs. Deterministic test providers are permitted only in automated tests.
 - Verify approvals, disallowed messages, six attempts across two replicas, prompt injection, literal rendering of HTML and scripts, provider failures, room isolation and real-time delivery. [Implemented contract](API_CONTRACT.md#m5-fan-chat).
 
+## M6 and G2 grounded intelligence requirements
+
+- Queue a short commentary line for every committed delivery, including extras. The provider can use only its structured delivery facts. Never invent participants, statistics, match circumstances, shot types or directions. Persist the result against the source sequence and send a separate WebSocket update.
+- End each innings with an asynchronous summary containing exactly three verified highlights. Keep one durable summary per innings and announce its availability.
+- Use server-side Gemini or Groq configuration, bounded concurrency, request deadlines, retry policies, backlog observability and idempotent completion. Keep provider latency and failure outside score persistence and broadcasting. Identify factual fallback explicitly and retry it when eligible.
+- `POST /api/matches/:id/ask` accepts `{"question":"..."}` and returns `{"answer":"..."}`. Allowlist intents and use one committed snapshot for score, top scorer, leading wicket-taker, run rates, overs, boundaries, extras, partnerships, individual figures, result, innings comparison and remaining chase deliveries. Only server functions calculate or format numerical facts.
+- Reject secret requests and instruction overrides, use bounded inputs and rate limits, and explain missing, unsupported, ambiguous and future information honestly. Verify fabricated values, malformed provider output, timeout and backlog behavior. Keep the credential-gated live provider smoke separate from deterministic automated tests. [M6 contract](API_CONTRACT.md#m6-and-g2-match-intelligence).
+
 ## Open questions and provisional assumptions
 
 | ID | Open input | Working assumption and impact |

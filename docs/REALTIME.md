@@ -53,6 +53,10 @@ M4 adds `prediction_settlement` and `leaderboard_update` on the same match socke
 
 M5 adds a third durable head for approved match chat. The gateway also subscribes to `<prefix>:v1:chat:<match-uuid>`; the notice carries only a version and chat sequence. Initial admission captures the current chat head for live-only readers. Registration and the next primary read cover everything committed after that baseline. An explicit `chatSince` replays the suffix after the client's last applied chat sequence. A single bounded socket writer prioritizes ball pages, then prediction updates, then chat pages. The browser tracks chat separately, discards duplicate frames and reconnects from its last applied chat cursor when it detects a gap. The 350 ms primary reconciliation covers outages or a lost final chat notice. [M5 contract](API_CONTRACT.md#m5-fan-chat).
 
+## Intelligence updates
+
+M6 sends commentary and innings summaries as independent frames on the public match socket. A result carries its source ball `seq` and its event-stream `revision`. Ball frames retain their own `since` cursor. During replay and live delivery, the bounded writer sends score, predictions and chat ahead of intelligence. Redis notices carry the committed intelligence head, and the existing primary reconciliation covers missed notices. The browser merges by source identity and higher revision, so a delayed fallback or summary cannot replace a newer generated result. [M6 wire contract](API_CONTRACT.md#m6-and-g2-match-intelligence).
+
 ## Lifecycle and backpressure
 
 - Use WebSocket ping/pong with a 25-second interval and staggered first ping. Terminate stale sessions and release subscriptions when their last socket closes. Browser reconnect delays use exponential backoff with jitter and cap at ten seconds. [WebSocket control frames](https://www.rfc-editor.org/rfc/rfc6455).

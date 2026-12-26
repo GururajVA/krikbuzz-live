@@ -3,10 +3,12 @@
 import {
   ballMessageSchema,
   chatFrameSchema,
+  intelligenceFrameSchema,
   leaderboardMessageSchema,
   predictionSettlementMessageSchema,
   type BallEvent,
   type ChatMessage,
+  type IntelligenceFrame,
 } from '@krikbuzz/shared';
 import { useEffect, useState } from 'react';
 import { createStore, useStore } from 'zustand';
@@ -25,12 +27,16 @@ export function useMatchStream(
       predictionRevision: number;
       connectionEpoch: number;
       chat: ChatMessage[];
+      intelligence: IntelligenceFrame[];
+      intelligenceRevision: number | undefined;
     }>(() => ({
       ball: snapshot,
       status: 'connecting',
       predictionRevision: 0,
       connectionEpoch: 0,
       chat: [],
+      intelligence: [],
+      intelligenceRevision: undefined,
     })),
   );
   const state = useStore(store);
@@ -74,6 +80,9 @@ export function useMatchStream(
       url.searchParams.set('since', String(store.getState().ball?.seq ?? 0));
       const lastChat = store.getState().chat.at(-1)?.seq;
       if (lastChat !== undefined) url.searchParams.set('chatSince', String(lastChat));
+      const intelligenceRevision = store.getState().intelligenceRevision;
+      if (intelligenceRevision !== undefined)
+        url.searchParams.set('intelligenceSince', String(intelligenceRevision));
 
       try {
         const socket = new WebSocket(url);
@@ -92,6 +101,22 @@ export function useMatchStream(
           try {
             const data: unknown = JSON.parse(String(message.data));
             if (data && typeof data === 'object' && 'type' in data && data.type !== 'ball') {
+              if (data.type === 'commentary' || data.type === 'innings_summary') {
+                const event = intelligenceFrameSchema.parse(data);
+                const previous = store.getState().intelligenceRevision;
+                if (
+                  event.matchId !== matchId ||
+                  (previous !== undefined && event.revision > previous + 1)
+                ) {
+                  socket.close();
+                } else if (previous === undefined || event.revision > previous) {
+                  store.setState(({ intelligence }) => ({
+                    intelligenceRevision: event.revision,
+                    intelligence: [...intelligence.slice(-119), event],
+                  }));
+                }
+                return;
+              }
               if (data.type === 'chat') {
                 const event = chatFrameSchema.parse(data);
                 const { chat } = store.getState();

@@ -143,7 +143,19 @@ M4 assigns a single bucket of `0-5`, `6-10` or `11+` to each prediction, using w
 
 The approval transaction inserts a row and advances the head atomically. Redis sends a hint only after commit. The match chat sequence itself provides the durable replay source, so a missed notice is repairable without a chat outbox entry. The tables contain approved messages only. [M5 design](ENGAGEMENT.md#chat-admission-moderation-and-public-ordering).
 
-## Planned AI and reliable dispatch
+## Implemented match intelligence
+
+| Relation | Keys and purpose |
+| --- | --- |
+| `intelligence_jobs` | PK `(match_id, seq, kind)` and FK to the source delivery. A partial unique constraint binds one summary job per innings. Stores current output, creation time, due time, lease token and expiry, attempt count and terminal time. Partial indexes serve due jobs and jobs without results. |
+| `intelligence_streams` | PK and FK `match_id` and a safe-integer revision. Its row serializes public intelligence update order for one match. |
+| `intelligence_updates` | PK `(match_id, revision)` with a committed JSON frame. Indexed replay recovers fallback and generated transitions in commit order. |
+
+The delivery trigger inserts job identities in the score transaction. The result transaction fences the lease and commits the current output and notification together. The question endpoint reads a repeatable snapshot and leaves no question records. [Migration](../apps/api/prisma/migrations/20261226060000_intelligence/migration.sql).
+
+## Planned extensions and reliable dispatch
+
+The following tables describe prospective extensions. The implemented commentary, summaries and Q&A use the M6 model above.
 
 | Relation | Columns | Keys, validation and indexes |
 | --- | --- | --- |

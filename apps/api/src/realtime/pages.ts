@@ -1,4 +1,8 @@
-import { ballEventSchema, predictionSettlementMessageSchema } from '@krikbuzz/shared';
+import {
+  ballEventSchema,
+  intelligenceFrameSchema,
+  predictionSettlementMessageSchema,
+} from '@krikbuzz/shared';
 import { chatMessageView } from '../chat/store.js';
 import { readDeliveryPage } from '../matches/history.js';
 import type { Database } from '../platform/database.js';
@@ -103,6 +107,24 @@ export function createChatPageReader(database: Database) {
     return rows.map((row, index) => {
       if (row.seq !== after + BigInt(index + 1)) throw new Error('Invalid chat sequence.');
       return frame(row.seq, { type: 'chat', ...chatMessageView(row.stream.match.publicId, row) });
+    });
+  });
+}
+
+export function createIntelligencePageReader(database: Database) {
+  return cachePages(async (matchId, after, end) => {
+    const rows = await database.intelligenceUpdate.findMany({
+      where: { matchId, revision: { gt: after, lte: end } },
+      select: { revision: true, event: true },
+      orderBy: { revision: 'asc' },
+    });
+    if (rows.length !== Number(end - after))
+      throw new Error('Intelligence stream has a missing range.');
+    return rows.map(({ revision, event }, index) => {
+      const update = intelligenceFrameSchema.parse(event);
+      if (revision !== after + BigInt(index + 1) || BigInt(update.revision) !== revision)
+        throw new Error('Invalid intelligence revision.');
+      return frame(revision, update);
     });
   });
 }

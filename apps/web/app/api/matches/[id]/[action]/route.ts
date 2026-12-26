@@ -18,6 +18,8 @@ async function forward(request: Request, context: Context) {
   if (
     action !== 'chat' &&
     action !== 'predictions' &&
+    !(action === 'ask' && request.method === 'POST') &&
+    !(action === 'intelligence' && request.method === 'GET') &&
     (action !== 'leaderboard' || request.method !== 'GET')
   ) {
     return error(404, 'NOT_FOUND', 'Endpoint not found');
@@ -25,7 +27,9 @@ async function forward(request: Request, context: Context) {
   const unavailable = () =>
     action === 'chat'
       ? error(503, 'CHAT_UNAVAILABLE', 'Fan chat is temporarily unavailable.')
-      : error(503, 'PREDICTION_FEED_UNAVAILABLE', 'Predictions are temporarily unavailable.');
+      : action === 'ask' || action === 'intelligence'
+        ? error(503, 'INTELLIGENCE_UNAVAILABLE', 'Match intelligence is temporarily unavailable.')
+        : error(503, 'PREDICTION_FEED_UNAVAILABLE', 'Predictions are temporarily unavailable.');
   const configured =
     process.env.API_ORIGIN?.trim() ||
     (process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4000' : undefined);
@@ -47,7 +51,8 @@ async function forward(request: Request, context: Context) {
     const body = request.method === 'POST' ? await readBoundedBody(request) : undefined;
     if (body === null) return error(413, 'BODY_TOO_LARGE', 'Request body is too large');
     const url = new URL(`/api/matches/${target.data}/${action}`, origin);
-    if (action === 'chat' && request.method === 'GET') url.search = new URL(request.url).search;
+    if ((action === 'chat' || action === 'intelligence') && request.method === 'GET')
+      url.search = new URL(request.url).search;
     const response = await fetch(url, {
       method: request.method,
       headers,
@@ -56,7 +61,9 @@ async function forward(request: Request, context: Context) {
       redirect: 'error',
       signal: AbortSignal.any([
         request.signal,
-        AbortSignal.timeout(action === 'chat' && request.method === 'POST' ? 15_000 : 5_000),
+        AbortSignal.timeout(
+          (action === 'chat' || action === 'ask') && request.method === 'POST' ? 15_000 : 5_000,
+        ),
       ]),
     });
     return new Response(response.body, {

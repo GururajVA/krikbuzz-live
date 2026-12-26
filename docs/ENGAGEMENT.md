@@ -2,13 +2,11 @@
 
 These are internal workflows. [API contract](API_CONTRACT.md) tracks externally prescribed operations and payloads.
 
-## Queue isolation and durable execution
+## AI provider and isolation
 
-Plan bounded BullMQ workers for commentary, innings summaries, Q&A and push. Chat moderation has its own bounded request path because M5 requires a verdict before writing and an HTTP 422 for rejection. Keep simulation and the score relay in independent processes with their own database connections. A score or innings transaction writes the source facts and durable task intent. After commit, the relay leases due work in a short transaction, dispatches outside the transaction and records dispatch progress. A reconciler scans for expired leases and nonterminal database work after service or Redis restart.
+Gemini and Groq share one structured generation interface. The API uses it for question classification and the chat adapter, and the worker uses it for commentary and summaries. Providers receive only the required text and structured evidence in a user message, separate from fixed system instructions. They receive no database client, credentials, unrestricted tools, or writable prompt. The application validates every plan again with Zod. [Gemini structured outputs](https://aistudio.google.com/docs/structured-output), [Groq structured outputs](https://console.groq.com/docs/structured-outputs).
 
-Persist a unique task identity that includes its kind, source ID or snapshot, and policy or prompt version. Reuse an accepted Q&A request's identity across a supported retry. Queue deduplication avoids extra work opportunistically. Database uniqueness and conditional result transitions protect durable effects even when a task is dispatched twice or a provider response arrives after a lease expires. A worker claims a bounded lease, releases its DB connection before the provider call, and commits an output only if its claim or version still applies. Provider calls may repeat after a failure between call and result commit. Count attempts in usage and cap them. [BullMQ idempotent jobs](https://docs.bullmq.io/patterns/idempotent-jobs).
-
-Gemini and Groq implement the same typed generation and moderation ports using supported server-side structured-output models. Configure per-task deadlines, queue limits, concurrency, input and output token limits, and per-provider request, token and spend ceilings. Reserve bounded budget per admitted task, use limited backoff for retryable failures, and keep an independent moderation allocation. Record provider latency, estimated usage, queue age, invalid output, rate limiting and rejected admissions. Configure actual quotas and prices against the selected plan. [Gemini structured outputs](https://ai.google.dev/gemini-api/docs/structured-output), [Groq structured outputs](https://console.groq.com/docs/structured-outputs).
+Generation has separate API and worker concurrency limits, plus Redis request budgets shared across replicas within each pool. Provider errors are logged by task, provider, reason and elapsed time. Submitted text, raw model responses, and secrets are excluded. Use the deployed provider's quota and cost limits to size both budgets and the separate M5 moderation capacity.
 
 ## Ball commentary and innings summary
 
@@ -16,36 +14,48 @@ Gemini and Groq implement the same typed generation and moderation ports using s
 sequenceDiagram
     participant S as Simulator
     participant P as PostgreSQL
-    participant R as Relay and BullMQ
     participant W as AI worker
     participant L as Model provider
-    S->>P: Commit delivery, sequence, projection and outbox
-    P-->>S: Commit succeeds
-    R->>P: Claim committed commentary intent
-    R->>W: Dispatch delivery task
-    W->>P: Read committed facts pinned to source sequence
-    W->>L: Generate structured editorial plan from evidence
-    L-->>W: Fact handles, ordering and allowed language fragments
-    W->>W: Resolve references and validate allowed claims
-    W->>P: Commit commentary result and notification intent
+    participant G as Redis and WebSocket gateway
+    S->>P: Commit delivery, score, outbox and AI job identities
+    P-->>S: Score can publish immediately
+    W->>P: Claim a due job under a 30-second lease
+    W->>L: Request a constrained editorial plan
+    L-->>W: Select emphasis or three fact IDs
+    W->>P: Fence by lease token and commit result plus auxiliary revision
+    W-->>G: Publish advisory revision
+    G->>P: Fetch committed update or recover a missed notice
 ```
 
-1. Make one logical commentary job for each committed delivery attempt, including extras. Use the delivery ID and its score sequence as the source. Queue an innings summary on the committed completion event, even if a chase ends mid-over.
-2. Assemble a bounded evidence record from the source event, scoring projection at that sequence and relevant recent deliveries. Use the final innings facts and selected milestones for summaries. Rebuild a historical fact set from persisted deliveries when the current projection has moved forward. Never substitute the current `demo` cycle for a captured historical cycle.
-3. Ask the selected model for purpose-specific structured editorial output. Let it choose emphasis, ordering, supported phrasing and evidence links. Limit factual clauses to typed event and statistic references. Validate identifiers, types, scope, result and units. Render names, numbers and outcomes from those facts using approved phrase structures. Permit connective prose only within a bounded non-factual vocabulary so a fabricated score or outcome cannot enter through a free-form field.
-4. Publish validated output after commit on an auxiliary result signal. Score frames retain their original sequence and never wait for commentary or summaries. Readers correlate the supplement by its durable source ID and can retrieve committed results when a notification was missed. Delayed, rejected or unavailable generation has its own status. The event facts remain visible while the provider is unavailable.
-
-Verify a delayed result across cycle rollover, malformed or unsupported fact references, duplicate dispatch, provider outage, commentary for an extra and a summary on a chase-ending delivery.
+- A delivery insert enqueues one commentary job, including wides and no-balls. Its terminal event also enqueues one innings-summary job. The job keys, delivery foreign key and unique summary per innings enforce stable identities. The migration backfills deliveries already in PostgreSQL. Score data and AI intent commit together without provider or Redis I/O in the simulator.
+- Each worker slot claims one due job using the partial due index and `FOR UPDATE SKIP LOCKED`. PostgreSQL holds the durable queue so a Redis interruption cannot lose work. The existing BullMQ foundation worker remains separate. Provider calls happen outside the lease transaction. On retry, the lease token fences a stale or superseded completion.
+- The provider picks a short commentary emphasis from the immutable delivery snapshot. The renderer derives wording from the actual bowler, batter, runs, extras, dismissal, over and committed score. There are no shot names or directions in the simulation data. For summaries, the terminal event provides a catalog of verified facts. The provider selects exactly three distinct IDs and the renderer inserts their server-written sentences. The structured provider contract accepts no free-form factual claims.
+- If the provider times out, returns an invalid plan, hits quota or is unavailable, write factual fallback. A later valid plan can upgrade it once. Provider failures back off exponentially up to 15 minutes, explicit provider rate limits wait at least a minute, and a full shared budget delays retries. An unconfigured worker writes first-pass fallback and leaves upgrades for a configured worker. Unchanged fallback retries do not allocate revisions.
+- A transaction stores the current result and an immutable notification with a match-scoped revision. Redis wakes gateways quickly, and PostgreSQL reconciliation covers missed or duplicate notices. Results can arrive out of ball order. The browser keys by kind and source sequence and retains the higher revision, while the scoreboard keeps its own cursor.
+- Every 30 seconds the worker logs pending and due counts and oldest due time, with counts capped at 10,001. Provider throughput must exceed new-job arrival to clear a backlog. Monitor this together with provider rate limits and fallback rates before release.
 
 ## Grounded question answering
 
-1. Validate the question and selected match context, cap concurrent and per-user requests, and capture the match ID, cycle ID and score watermark before enqueueing. Guest access and output transport follow the official contract. Store private request and result status with the permissions that govern polling or delivery.
-2. Pass the question to a bounded plan classifier using allowed intents such as current score, batting total, over outcome, chase target, run rate and supported rankings or event history. The output identifies typed parameters and evidence intent. Treat submitted text as data and validate the plan against the match and allowed date and cycle scope. Providers receive no database access, arbitrary SQL or generic network tools.
-3. Resolve the plan through allowlisted parameterized queries or the cricket reducer. Use only delivery and match facts available through the captured sequence. Compute comparisons and arithmetic server-side. Attach typed fact IDs with source event or projection references, units, scope and provenance. For a requested statistic outside the model or available evidence, return the contract's insufficient-evidence outcome.
-4. Ask the model to compose an answer plan using the typed evidence, then verify all factual segments against the provided set and render values from authorized data. Include supporting match facts in the exposed result when the contract permits. Validate that a sentence relates to the same player, innings or cycle that its reference identifies. Fail closed on nonexistent, contradictory or out-of-scope evidence. Keep answer and retry budgets bounded.
-5. Persist the accepted result under its request identity and captured cursor. Surface its score context where allowed. On a timeout or quota failure, keep the score UI usable and indicate that AI is unavailable. A fresh question can bind to a newer snapshot.
+`POST /api/matches/:id/ask` accepts one question up to 300 characters. Guests are rate limited by the trusted connection address and signed-in users by verified account ID. Redis applies fixed one-minute windows shared across replicas. The API also caps provider requests per minute and concurrent calls.
 
-Use deterministic evidence fixtures to test exact values, stale and cross-cycle data, ambiguous player names, question text that asks for unsupported or private facts, and provider output with mismatched evidence. Use an authorized live provider smoke for genuine model planning and phrasing.
+The API rejects obvious instruction overrides and secret requests before model I/O. In a PostgreSQL repeatable-read transaction, it reads the match head, fixture roster, each innings' last committed delivery and over totals. After releasing the transaction it can ask the provider for one allowlisted intent, passing the pinned sequence and structured facts. Only application functions interpret player identity, choose an innings, calculate totals or rates, and format the answer. An unexpected field, unsupported intent, timeout or fabricated value cannot introduce a number into the response. Known questions use the deterministic answer path when classification is unavailable. Unavailable evidence, ambiguous names and future certainty produce explicit responses.
+
+Default rankings compare both available innings of the current fixture. Questions about overs, boundaries, extras, partnerships and run rates default to the active innings unless a specific innings is named. “Last over” means the most recent completed six-legal-delivery over. An explicitly numbered over can display partial results. The API returns the exact single-field response, so it does not expose a snapshot ID or model internals in the payload. [Wire contract](API_CONTRACT.md#m6-and-g2-match-intelligence).
+
+### Verified examples
+
+The integration fixture records a six, a wide, a no-ball, a four and four dots. It reaches 12/0 after six legal deliveries. Answers below come from that fixture.
+
+| Question | Verified answer or answer excerpt |
+| --- | --- |
+| Who is the top scorer? | Aarav Shah, 10 runs off 7 balls. |
+| How many runs were scored in the last over? | Over 1: 12 runs. |
+| How many sixes has the batting team hit? | The first innings has one six and one four. |
+| What is the current run rate? | 12.00 runs per over. |
+| What is the required run rate? | A required run rate is available only during an active chase. |
+| Who will definitely win the match? | Stored match data cannot determine who will win a match that is still in progress. |
+
+The live demo values change with each committed ball. Run `pnpm ai:smoke` separately with an authorized provider key to check live commentary, summary and question plans against synthetic cricket facts. The command makes three real provider requests and does not write to the match database. An unconfigured run exits with code 2.
 
 ## Chat admission, moderation and public ordering
 

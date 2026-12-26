@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   chatFrameSchema,
+  intelligenceFrameSchema,
   leaderboardMessageSchema,
   predictionSettlementMessageSchema,
 } from '@krikbuzz/shared';
@@ -122,6 +123,7 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
   const messages: Receipt[] = [];
   const updates: Update[] = [];
   const chats: ReturnType<typeof chatFrameSchema.parse>[] = [];
+  const intelligence: ReturnType<typeof intelligenceFrameSchema.parse>[] = [];
   const ready = once(socket, 'open');
   let invalid = 0;
   let code: number | undefined;
@@ -148,6 +150,8 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
       else if (ball.type === 'leaderboard_update')
         updates.push(leaderboardMessageSchema.parse(ball));
       else if (ball.type === 'chat') chats.push(chatFrameSchema.parse(ball));
+      else if (ball.type === 'commentary' || ball.type === 'innings_summary')
+        intelligence.push(intelligenceFrameSchema.parse(ball));
       else invalid++;
     } catch {
       invalid++;
@@ -158,6 +162,7 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
     messages,
     updates,
     chats,
+    intelligence,
     ready,
     closed,
     get invalid() {

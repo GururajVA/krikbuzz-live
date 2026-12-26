@@ -96,6 +96,16 @@ pnpm load:ws --clients 50 --balls 120 --max-latency-ms 1000
 
 GitHub Actions runs the foundation check suite on pull requests and pushes to `main`, using dedicated PostgreSQL and Redis services. [CI workflow](.github/workflows/ci.yml).
 
+## Cricket intelligence
+
+The worker generates commentary for each delivery and three highlights at every innings end. The scoreboard and chat socket deliver these results as separate updates. The match centre labels factual fallback as scorecard commentary or highlights. A configured worker can replace fallback when a validated model plan becomes available.
+
+Set the provider and key described above in both the API and worker environments. Run `pnpm db:deploy` before starting the updated processes. `pnpm worker:dev` or `pnpm worker:start` drains the durable queue. Defaults allow four in-flight worker calls and 60 background provider requests per minute across replicas. The API has a separate 30-per-minute provider budget for questions. Set these within the selected provider's quota and leave capacity for chat. Logs report backlog and provider errors.
+
+Ask the Match uses the latest committed score at the start of the request. Try “Who is the top scorer?”, “How many runs were scored in the last over?” or “What is the required run rate?”. The API calculates figures from match data. Unsupported questions receive an explicit answer about what is available. [Grounding pipeline and verified examples](docs/ENGAGEMENT.md#grounded-question-answering).
+
+With a private provider key set, run `pnpm ai:smoke` to exercise real commentary, summary and question plans using synthetic match facts. Regular CI uses deterministic fixtures and never needs a provider key.
+
 ## Deploy the application
 
 Provision persistent PostgreSQL and Redis on the hosting platform. Build the workspace with `pnpm install --frozen-lockfile` and `pnpm build`, or build the `web`, `api`, `worker`, `simulator`, `relay` and `db-tools` targets from the [Dockerfile](infrastructure/Dockerfile). Run `pnpm db:deploy` against the hosted database before starting the application. Run `pnpm db:seed` to provision the demo fixture on a fresh database. The seed can be rerun.

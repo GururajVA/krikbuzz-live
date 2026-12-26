@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
+import { reserveAIRequest } from './ai/admission.js';
+import { createAIProvider } from './ai/provider.js';
+import { createAIRunner } from './ai/runtime.js';
 import { createAuthRouter } from './auth/router.js';
 import { createModerationProvider, createModerationService } from './chat/moderation.js';
 import { createMatchesRouter } from './matches/router.js';
@@ -20,6 +23,20 @@ async function start(): Promise<void> {
   const subscriber = createRedisConnection(env.REDIS_URL, 'subscriber', logger);
   const signingSecret = env.JWT_SECRET ?? randomBytes(32).toString('base64url');
   const provider = createModerationProvider(env);
+  const run = createAIRunner(
+    createAIProvider(env),
+    logger,
+    env.AI_TIMEOUT_MS,
+    env.AI_ASK_CONCURRENCY,
+    async () =>
+      (
+        await reserveAIRequest(
+          redis,
+          `${env.REALTIME_CHANNEL_PREFIX}:ai:ask`,
+          env.AI_ASK_REQUESTS_PER_MINUTE,
+        )
+      ).allowed,
+  );
   const moderate = createModerationService(
     provider,
     logger,
@@ -38,12 +55,17 @@ async function start(): Promise<void> {
     ),
     isShuttingDown: () => shuttingDown,
     authRouter: await createAuthRouter(db, redis, signingSecret),
-    matchesRouter: createMatchesRouter(db, signingSecret, {
-      redis,
-      prefix: env.REALTIME_CHANNEL_PREFIX,
-      logger,
-      moderate,
-    }),
+    matchesRouter: createMatchesRouter(
+      db,
+      signingSecret,
+      {
+        redis,
+        prefix: env.REALTIME_CHANNEL_PREFIX,
+        logger,
+        moderate,
+      },
+      { redis, prefix: env.REALTIME_CHANNEL_PREFIX, run },
+    ),
   });
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, app);
   const gateway = attachScoreGateway(server, {

@@ -1,6 +1,12 @@
 import { performance } from 'node:perf_hooks';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import {
+  AIProviderError,
+  createAIProvider,
+  selectionSchema,
+  type AIConfig,
+} from '../ai/provider.js';
 import { ApiError } from '../http/errors.js';
 
 const rejectedCategory = z.enum([
@@ -31,142 +37,30 @@ const policy = [
   'Use verdict allow with category none, or verdict reject with the closest category from the schema.',
 ].join('\n');
 
-const jsonSchema = {
-  type: 'object',
-  properties: {
-    verdict: { type: 'string', enum: ['allow', 'reject'] },
-    category: { type: 'string', enum: ['none', ...rejectedCategory.options] },
-  },
-  required: ['verdict', 'category'],
-  additionalProperties: false,
-};
-
-const geminiResponse = z.object({
-  promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
-  candidates: z
-    .array(
-      z.object({
-        finishReason: z.string(),
-        content: z
-          .object({
-            parts: z.array(
-              z.object({ text: z.string().optional(), thought: z.boolean().optional() }),
-            ),
-          })
-          .optional(),
-      }),
-    )
-    .max(1)
-    .optional(),
+const jsonSchema = selectionSchema({
+  verdict: ['allow', 'reject'],
+  category: ['none', ...rejectedCategory.options],
 });
-const groqResponse = z.object({
-  choices: z
-    .array(
-      z.object({
-        finish_reason: z.string(),
-        message: z.object({
-          content: z.string().nullable(),
-          refusal: z.string().nullable().optional(),
-        }),
-      }),
-    )
-    .length(1),
-});
-const geminiSafety = new Set(['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY']);
-const safetyDecision = { verdict: 'reject', category: 'other' } as const;
 
 export function createModerationProvider(
-  config: {
-    AI_PROVIDER?: 'gemini' | 'groq' | undefined;
-    GEMINI_API_KEY?: string | undefined;
-    GEMINI_MODEL?: string | undefined;
-    GROQ_API_KEY?: string | undefined;
-    GROQ_MODEL?: string | undefined;
-  },
+  config: AIConfig,
   http: typeof fetch = fetch,
 ): ModerationProvider | undefined {
-  const name = config.AI_PROVIDER;
-  const key = name === 'gemini' ? config.GEMINI_API_KEY : config.GROQ_API_KEY;
-  if (!name || !key) return undefined;
-  const model =
-    name === 'gemini'
-      ? (config.GEMINI_MODEL ?? 'gemini-2.5-flash-lite')
-      : (config.GROQ_MODEL ?? 'openai/gpt-oss-20b');
-
+  const provider = createAIProvider(config, http);
+  if (!provider) return undefined;
   return {
-    name,
+    name: provider.name,
     async classify(message, signal) {
-      const data = JSON.stringify({ message });
-      const gemini = name === 'gemini';
-      const url = gemini
-        ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-        : 'https://api.groq.com/openai/v1/chat/completions';
-      const headers = new Headers({ 'Content-Type': 'application/json' });
-      if (gemini) headers.set('x-goog-api-key', key);
-      else headers.set('Authorization', `Bearer ${key}`);
-      const body = gemini
-        ? {
-            systemInstruction: { parts: [{ text: policy }] },
-            contents: [{ role: 'user', parts: [{ text: data }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              responseJsonSchema: jsonSchema,
-              maxOutputTokens: 512,
-              temperature: 0,
-            },
-          }
-        : {
-            model,
-            messages: [
-              { role: 'system', content: policy },
-              { role: 'user', content: data },
-            ],
-            response_format: {
-              type: 'json_schema',
-              json_schema: { name: 'chat_moderation', strict: true, schema: jsonSchema },
-            },
-            max_completion_tokens: 768,
-            temperature: 0.1,
-            ...(model.startsWith('openai/gpt-oss-') ? { reasoning_effort: 'low' } : {}),
-          };
-      const response = await http(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal,
-        redirect: 'error',
-      });
-      if (!response.ok) {
-        void response.body?.cancel().catch(() => undefined);
-        throw new Error('Moderation provider rejected the request.');
+      try {
+        return await provider.generate(
+          { name: 'chat_moderation', instructions: policy, data: { message }, schema: jsonSchema },
+          signal,
+        );
+      } catch (error) {
+        if (error instanceof AIProviderError && error.reason === 'blocked')
+          return { verdict: 'reject', category: 'other' };
+        throw error;
       }
-      const payload: unknown = await response.json();
-      if (gemini) {
-        const result = geminiResponse.parse(payload);
-        const candidate = result.candidates?.[0];
-        if (
-          geminiSafety.has(result.promptFeedback?.blockReason ?? '') ||
-          geminiSafety.has(candidate?.finishReason ?? '')
-        )
-          return safetyDecision;
-        if (
-          candidate?.finishReason !== 'STOP' ||
-          (result.promptFeedback?.blockReason &&
-            result.promptFeedback.blockReason !== 'BLOCK_REASON_UNSPECIFIED')
-        )
-          throw new Error('Gemini did not finish moderation.');
-        return JSON.parse(
-          candidate.content?.parts
-            .filter(({ thought }) => !thought)
-            .map(({ text }) => text ?? '')
-            .join('') ?? '',
-        ) as unknown;
-      }
-      const choice = groqResponse.parse(payload).choices[0];
-      if (choice?.finish_reason === 'content_filter') return safetyDecision;
-      if (choice?.finish_reason !== 'stop' || choice.message.refusal || !choice.message.content)
-        throw new Error('Groq did not finish moderation.');
-      return JSON.parse(choice.message.content) as unknown;
     },
   };
 }

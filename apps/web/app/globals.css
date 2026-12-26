@@ -210,6 +210,18 @@ body {
   gap: 1rem;
 }
 
+.match-intelligence {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.match-intelligence .chat-messages li li {
+  margin: 0.3rem 0 0.3rem 1rem;
+  border: 0;
+  padding: 0;
+  list-style: disc;
+}
+
 .prediction-card {
   padding: 0.9rem;
   margin-block: 0.8rem;

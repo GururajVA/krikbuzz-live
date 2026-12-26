@@ -2,7 +2,7 @@
 
 Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
-The implementation covers health and readiness, authentication, autonomous T20 scoring, replicated WebSocket delivery, over predictions, live standings and AI-moderated fan chat. Grounded match answers, generated commentary and extended fan features remain planned. [Verified implementation status](docs/PROGRESS.md).
+The implementation covers health and readiness, authentication, autonomous T20 scoring, replicated WebSocket delivery, over predictions, live standings, AI-moderated fan chat, grounded questions, ball commentary and innings highlights. [Verified implementation status](docs/PROGRESS.md).
 
 | Design area | Detailed reference |
 | --- | --- |
@@ -86,6 +86,10 @@ The API authenticates a sender and uses one atomic Redis rolling window per user
 Gemini and Groq adapters classify plain text with a structured verdict and a deadline before the write starts. Per-instance concurrency limits keep review requests bounded. Provider errors fail chat posting closed and the simulator stays independent. Approved plaintext is rendered through React text nodes. Rejected or unavailable messages never enter the database, Redis channel or WebSocket stream.
 
 ## AI, security and mobile behavior
+
+Delivery insertion creates durable AI jobs in PostgreSQL with a trigger. The separate worker claims due jobs with expiring leases, releases the database before model I/O, and commits fenced results and notification revisions. The simulator and gateways never wait for a provider. Results are keyed by source delivery or innings, so slow work can finish after a later ball or fixture. [Job and replay design](docs/ENGAGEMENT.md#ball-commentary-and-innings-summary).
+
+Ask the Match captures the committed score and aggregates in one repeatable-read transaction. A constrained model plan selects a supported intent, and server functions render the answer from the pinned facts. Commentary and summaries follow the same split between model selection and factual rendering. The renderer never accepts player names, shot descriptions or numbers from a model. [Grounded questions](docs/ENGAGEMENT.md#grounded-question-answering).
 
 AI jobs use bounded concurrency, timeouts and retries, separate from simulation and live updates. Pass only relevant committed match facts, validate evidence and render statistics from known values. Unapproved chat stays private. Failed or delayed model work has a distinct status, while match progression and scoreboards continue.
 

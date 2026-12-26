@@ -117,10 +117,18 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - `pnpm load:ws --clients 50 --balls 30 --max-latency-ms 1000` delivered all 1,500 client-ball pairs at normal cadence across two local API processes. There were zero missed, late, duplicate or out-of-order deliveries. Conservative commit-to-receipt p50 was 45.21 ms, p95 79.67 ms, p99 84.43 ms and maximum 85.94 ms. This measured scoreboard performance after adding chat without concurrent model traffic.
 - Automated tests used deterministic moderation fixtures and adapter HTTP response fixtures. A real provider smoke test remains pending because neither provider's credentials are configured in the verification environment.
 
+## M6 and G2 implemented and locally verified — Grounded match intelligence
+
+- Added a shared Gemini and Groq transport, ready-to-retry commentary and innings jobs, an independent WebSocket intelligence stream, mobile commentary and highlights, and the exact `POST /api/matches/:id/ask` contract. The model selects a typed plan. The renderer derives all content and numbers from committed facts. [Grounding and verified examples](ENGAGEMENT.md).
+- Verified the migration on a fresh database and upgraded a copy of the M5 database. The upgrade preserved all 42 existing deliveries and queued 42 commentary jobs. Tested the production build, formatting, linting, strict TypeScript and Compose configuration.
+- All 58 automated tests passed (19 unit, 31 integration, 8 Playwright). A deliberately stalled provider left three ball deliveries available to WebSocket clients before timeout. Coverage includes fabricated claims, invalid and stale outputs, fallback upgrades, a job backlog, prompt injection, a score change during an Ask request and exactly three summary highlights.
+- The 30-ball local run at normal cadence delivered all 1,500 client-ball pairs to 50 clients across two replicas. Conservative commit-to-receipt p50 was 57.41 ms, p95 104.30 ms, p99 126.71 ms and maximum 132.52 ms. There were zero missed, late, duplicate or out-of-order balls. This benchmark measured the score path with durable job creation. The separate failure test exercised stalled AI requests.
+- `pnpm ai:smoke` exited with code 2 because no live provider key was configured. The live provider result remains unverified. The automated suites used test fixtures only.
+
 ## Pending
 
-- Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings and fan chat are implemented.
-- Continue with grounded AI and other fan features on their milestone instructions. Run a real moderation smoke test against the selected provider and repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
+- Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
+- Complete credentialed chat moderation and match-intelligence smoke tests. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted. Continue with the remaining fan features on their milestone instructions.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 

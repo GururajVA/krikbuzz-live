@@ -7,6 +7,7 @@ import {
   type MatchFeed,
 } from '@krikbuzz/shared';
 import { Router } from 'express';
+import { createIntelligenceRouter, type IntelligenceOptions } from '../ai/router.js';
 import { authenticate, requireRole } from '../auth/middleware.js';
 import { createChatRouter, type ChatOptions } from '../chat/router.js';
 import { ApiError } from '../http/errors.js';
@@ -41,10 +42,17 @@ async function* ballHistory(database: Database, matchId: string, after: bigint, 
   yield ']}';
 }
 
-export function createMatchesRouter(database: Database, signingSecret: string, chat?: ChatOptions) {
+export function createMatchesRouter(
+  database: Database,
+  signingSecret: string,
+  chat?: ChatOptions,
+  intelligence?: IntelligenceOptions,
+) {
   const router = Router();
   router.use('/matches/:id', createPredictionRouter(database, signingSecret));
   if (chat) router.use('/matches/:id', createChatRouter(database, signingSecret, chat));
+  if (intelligence)
+    router.use('/matches/:id', createIntelligenceRouter(database, signingSecret, intelligence));
 
   router.get('/matches', async (_request, response) => {
     const records = await database.$transaction(
