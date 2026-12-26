@@ -76,6 +76,12 @@ const aiSettings = {
   AI_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
 };
 const providerSchema = z.object(aiSettings);
+const optionalPrice = optionalSetting(
+  z
+    .string()
+    .regex(/^\d{1,4}(\.\d{1,3})?$/)
+    .transform(Number),
+);
 
 const apiSchema = z
   .object({
@@ -137,6 +143,16 @@ const workerSchema = z.object({
   ...aiSettings,
   AI_JOB_CONCURRENCY: positiveInteger(1, 16, 4),
   AI_JOB_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 60),
+  AI_JOB_REQUESTS_PER_DAY: positiveInteger(1, 1_000_000, 15_000),
+  AI_COMMENTARY_BATCH_SIZE: positiveInteger(1, 12, 6),
+  AI_COMMENTARY_BATCH_WAIT_MS: positiveInteger(0, 30_000, 12_000),
+  AI_FALLBACK_PROVIDER: optionalSetting(z.enum(['gemini', 'groq'])),
+  AI_FALLBACK_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 10),
+  AI_FALLBACK_REQUESTS_PER_DAY: positiveInteger(1, 1_000_000, 100),
+  AI_GEMINI_INPUT_USD_PER_MILLION: optionalPrice,
+  AI_GEMINI_OUTPUT_USD_PER_MILLION: optionalPrice,
+  AI_GROQ_INPUT_USD_PER_MILLION: optionalPrice,
+  AI_GROQ_OUTPUT_USD_PER_MILLION: optionalPrice,
 });
 
 function parseEnvironment<T>(schema: z.ZodType<T>, input: NodeJS.ProcessEnv): T {

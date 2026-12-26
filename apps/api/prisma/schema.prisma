@@ -313,6 +313,24 @@ model ChatMessage {
   @@map("chat_messages")
 }
 
+model AiUsageHour {
+  hour                DateTime @db.Timestamptz(6)
+  provider            String
+  model               String
+  task                String
+  requests            BigInt   @default(0)
+  failedRequests      BigInt   @default(0) @map("failed_requests")
+  rateLimitedRequests BigInt   @default(0) @map("rate_limited_requests")
+  unmeteredRequests   BigInt   @default(0) @map("unmetered_requests")
+  unpricedRequests    BigInt   @default(0) @map("unpriced_requests")
+  inputTokens         BigInt   @default(0) @map("input_tokens")
+  outputTokens        BigInt   @default(0) @map("output_tokens")
+  estimatedNanoUsd    BigInt   @default(0) @map("estimated_nano_usd")
+
+  @@id([hour, provider, model, task])
+  @@map("ai_usage_hours")
+}
+
 model IntelligenceJob {
   matchId     String    @map("match_id") @db.Uuid
   seq         BigInt

@@ -79,6 +79,10 @@ The LLM call happens before the transaction and holds no database locks. Approva
 
 For delayed commentary, compare its lease and available time with the backlog log. The score outbox and intelligence queue have independent workers and locks. Check provider configuration, quotas and Redis reservation budgets if fallback persists. Use `pnpm ai:smoke` with a private key for a direct provider check. When the score changes while the API classifies a question, verify the answer against the originally captured head. [Examples](ENGAGEMENT.md#verified-examples).
 
+`claimCommentaryBatch` examines a bounded window of due rows and chooses one match with a full batch or an expired batching window. `SKIP LOCKED` and expiring tokens allow several workers to claim independent jobs. `processCommentaryBatch` reads the underlying deliveries together, releases database locks before calling AI, and fences each completion separately. `planCommentaryBatch` maps validated choices by sequence and treats duplicates as invalid. A PostgreSQL revision is allocated only for a committed generated result or a first fallback, so retries do not repeatedly announce the same fallback. [Worker jobs](../apps/api/src/ai/jobs.ts), [editorial grounding](../apps/api/src/ai/editorial.ts).
+
+The worker reserves each provider attempt in Redis with that provider's minute and day caps. On HTTP 429 it extends a shared cooldown and can route the batch to an opted-in secondary provider. Metrics use one PostgreSQL hour per provider, model and task, with counters for responses that lack metering or price. Compare these estimates to the vendor's bill. Neither the vendor call nor its metering runs in the delivery transaction. [Admission](../apps/api/src/ai/admission.ts), [usage persistence](../apps/api/src/ai/usage.ts), [operations](OPERATIONS.md#ai-quotas-and-recovery).
+
 ### M7 frontend modules
 
 | Module | Responsibility and entry points |

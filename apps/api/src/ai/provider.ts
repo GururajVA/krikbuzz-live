@@ -16,10 +16,18 @@ export type AIRequest = {
 export type AIProvider = {
   name: string;
   model: string;
-  generate(request: AIRequest, signal: AbortSignal): Promise<unknown>;
+  generate(
+    request: AIRequest,
+    signal: AbortSignal,
+    recordUsage?: (usage: AIUsage) => void,
+  ): Promise<unknown>;
 };
+export type AIUsage = { inputTokens: number; outputTokens: number };
 export class AIProviderError extends Error {
-  constructor(readonly reason: 'rate_limit' | 'blocked' | 'invalid_output' | 'provider_failure') {
+  constructor(
+    readonly reason: 'rate_limit' | 'blocked' | 'invalid_output' | 'provider_failure',
+    readonly retryAfterSeconds?: number,
+  ) {
     super(reason);
   }
 }
@@ -67,6 +75,23 @@ const groqResponse = z.object({
     .length(1),
 });
 const safety = new Set(['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY']);
+const tokenCount = z.number().int().nonnegative().max(10_000_000);
+const geminiUsage = z.object({
+  usageMetadata: z.object({
+    promptTokenCount: tokenCount,
+    candidatesTokenCount: tokenCount.default(0),
+    thoughtsTokenCount: tokenCount.default(0),
+  }),
+});
+const groqUsage = z.object({
+  usage: z.object({ prompt_tokens: tokenCount, completion_tokens: tokenCount }),
+});
+
+function retryAfter(header: string | null) {
+  if (!header) return 60;
+  const seconds = /^\d+$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1_000;
+  return Number.isFinite(seconds) ? Math.max(1, Math.min(86_400, Math.ceil(seconds))) : 60;
+}
 
 function decodeGemini(payload: unknown): string {
   const result = geminiResponse.parse(payload);
@@ -110,7 +135,7 @@ export function createAIProvider(
   return {
     name,
     model,
-    async generate(request, signal) {
+    async generate(request, signal, recordUsage) {
       const data = JSON.stringify(request.data);
       const headers = new Headers({ 'Content-Type': 'application/json' });
       if (gemini) headers.set('x-goog-api-key', key);
@@ -149,9 +174,31 @@ export function createAIProvider(
       });
       if (!response.ok) {
         void response.body?.cancel().catch(() => undefined);
-        throw new AIProviderError(response.status === 429 ? 'rate_limit' : 'provider_failure');
+        if (response.status === 429)
+          throw new AIProviderError('rate_limit', retryAfter(response.headers.get('Retry-After')));
+        throw new AIProviderError('provider_failure');
       }
       const payload: unknown = await response.json();
+      if (recordUsage) {
+        if (gemini) {
+          const parsed = geminiUsage.safeParse(payload);
+          if (parsed.success) {
+            const { promptTokenCount, candidatesTokenCount, thoughtsTokenCount } =
+              parsed.data.usageMetadata;
+            recordUsage({
+              inputTokens: promptTokenCount,
+              outputTokens: candidatesTokenCount + thoughtsTokenCount,
+            });
+          }
+        } else {
+          const parsed = groqUsage.safeParse(payload);
+          if (parsed.success)
+            recordUsage({
+              inputTokens: parsed.data.usage.prompt_tokens,
+              outputTokens: parsed.data.usage.completion_tokens,
+            });
+        }
+      }
       return JSON.parse(gemini ? decodeGemini(payload) : decodeGroq(payload)) as unknown;
     },
   };

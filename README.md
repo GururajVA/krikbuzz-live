@@ -139,11 +139,11 @@ GitHub Actions runs the application tests and a separate production image rehear
 
 The worker generates commentary for each delivery and three highlights at every innings end. The scoreboard and chat socket deliver these results as separate updates. The match centre labels factual fallback as scorecard commentary or highlights. A configured worker can replace fallback when a validated model plan becomes available.
 
-Set the provider and key described above in both the API and worker environments. Run `pnpm db:deploy` before starting the updated processes. `pnpm worker:dev` or `pnpm worker:start` drains the durable queue. Defaults allow four in-flight worker calls and 60 background provider requests per minute across replicas. The API has a separate 30-per-minute provider budget for questions. Set these within the selected provider's quota and leave capacity for chat. Logs report backlog and provider errors.
+Set the provider and key described above in both the API and worker environments. Run `pnpm db:deploy` before starting the updated processes. `pnpm worker:dev` or `pnpm worker:start` drains the durable queue. Commentary batches up to six deliveries of one match and waits up to 12 seconds for a batch to fill. Each generated plan is validated and saved individually. The worker supports configurable primary and fallback provider quotas and tracks token estimates and backlog. Leave capacity for the API's separate Ask and moderation budgets. [Worker configuration and metering](docs/OPERATIONS.md#ai-quotas-and-recovery).
 
 Ask the Match uses the latest committed score at the start of the request. Try “Who is the top scorer?”, “How many runs were scored in the last over?” or “What is the required run rate?”. The API calculates figures from match data. Unsupported questions receive an explicit answer about what is available. [Grounding pipeline and verified examples](docs/ENGAGEMENT.md#grounded-question-answering).
 
-With a private provider key set, run `pnpm ai:smoke` to exercise real commentary, summary and question plans using synthetic match facts. Regular CI uses deterministic fixtures and never needs a provider key.
+With a private provider key set, run `pnpm ai:smoke` to exercise real batched commentary, summary and question plans using synthetic match facts. For new Gemini accounts, choose an available model explicitly. Regular CI uses deterministic fixtures and needs no provider key. [Model options and costs](docs/HOSTING_COSTS.md#ai-request-and-cost-projection).
 
 ## Wicket alerts, offline scorecards and voice
 
@@ -164,7 +164,7 @@ docker compose --env-file .env.production -f infrastructure/compose.production.y
 docker compose --env-file .env.production -f infrastructure/compose.production.yaml up -d --no-build --wait
 ```
 
-The one-shot database service applies migrations and safely seeds `demo`. Complete the [admin, public smoke and load verification](docs/DEPLOYMENT.md#boot-and-qualify-the-release) before submitting a live URL. Schedule off-host backups using the [recovery runbook](docs/DEPLOYMENT.md#backup-and-recovery). Local audit and release boundaries are listed in [Known limitations](docs/KNOWN_LIMITATIONS.md).
+The one-shot database service applies migrations and safely seeds `demo`. Complete the [admin, public smoke and load verification](docs/DEPLOYMENT.md#boot-and-qualify-the-release) before submitting a live URL. Set up monitoring and off-host backups. [Unattended operations](docs/OPERATIONS.md), [hosting costs](docs/HOSTING_COSTS.md), [known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## Submission
 

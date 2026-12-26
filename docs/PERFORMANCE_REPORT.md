@@ -77,3 +77,13 @@ The production Compose stack was separately tested through Caddy using TLS and a
 | 50 | 30 | 1,500 | 93.3 ms | 161.7 ms | 244.4 ms | 247.1 ms |
 
 All counts for missing, duplicate, out-of-order, invalid, disconnected and late were zero. This run measures the local production configuration. Run the 120-ball acceptance against the actual public HTTPS/WSS route after deployment and retain the JSON output. [Release verification steps](DEPLOYMENT.md#boot-and-qualify-the-release).
+
+## Unattended operations proxy verification
+
+The same-host release verifier measured all frames arriving through the two local API replicas and Caddy with a trusted rehearsal CA. The autonomous simulator generated all 120 measured balls. We retained the 20 ms margin, and measured 0.77 ms wall-clock drift against monotonic time.
+
+| Clients | Balls | Pairs | p50 | p95 | p99 | Max |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 120 | 6,000 | 85.4 ms | 133.6 ms | 162.6 ms | 318.7 ms |
+
+Missed, duplicate, out-of-order, invalid, disconnected and late counts were all zero. The post-load replay check passed. The independent healthy PostgreSQL interval contained sequences 218 through 353 over 4.51 minutes, with a maximum adjacent gap of 2,023 ms. Local monitoring measured 12 open database connections and approximately 1.53 MB of Redis used memory at sequence 297. The measured topology used local TLS and unconfigured AI; hosted latency, vendor demand and long-run disk growth remain pending. [Operations and release gates](OPERATIONS.md#acceptance-and-evidence).

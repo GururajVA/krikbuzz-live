@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { formatOvers, type BallEvent } from '@krikbuzz/shared';
 import { answerMatch } from '../src/ai/answer.js';
-import { planCommentary, planSummary } from '../src/ai/editorial.js';
+import { planCommentaryBatch, planSummary } from '../src/ai/editorial.js';
 import { createAIProvider } from '../src/ai/provider.js';
 import { createAIRunner, type AIRunner } from '../src/ai/runtime.js';
 import { applyDelivery, startInnings } from '../src/matches/scoring.js';
@@ -57,9 +57,9 @@ async function smoke() {
     scorecard: { ...result.state, currentRunRate: result.state.runs * 6, requiredRunRate: null },
     result: { kind: 'wickets', winner: 'HOME', margin: 10 },
   };
-  const commentary = await planCommentary(ball, run);
-  if (commentary.source !== 'generated')
-    throw new Error('Ball commentary did not return a live plan.');
+  const commentary = await planCommentaryBatch([ball, { ...ball, seq: ball.seq + 1 }], run);
+  if (commentary.length !== 2 || commentary.some(({ source }) => source !== 'generated'))
+    throw new Error('Batched ball commentary did not return two live plans.');
   const summary = await planSummary(ball, run);
   if (summary.source !== 'generated' || summary.highlights.length !== 3)
     throw new Error('Innings highlights did not return a live plan.');

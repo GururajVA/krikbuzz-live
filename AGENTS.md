@@ -16,6 +16,8 @@ Krikbuzz Live is a mobile-first, simulated cricket match centre. Follow the user
 | [Real-time design](docs/REALTIME.md) | WebSocket lifecycle, no-gap replay and the all-pair 50-client acceptance test |
 | [Capacity and deployment](docs/CAPACITY.md) | Scaling assumptions, host topology and unattended operation |
 | [Deployment runbook](docs/DEPLOYMENT.md) | Hosting decision, production rollout, public acceptance, backups and recovery |
+| [Operations](docs/OPERATIONS.md) | Unattended supervision, monitoring, sequence-safe recovery and release evidence |
+| [Hosting costs](docs/HOSTING_COSTS.md) | Current vendor terms, capacity model and AI spend estimates |
 | [Engagement pipelines](docs/ENGAGEMENT.md) | Grounded AI, commentary and chat workflows |
 | [Security](docs/SECURITY.md) | Trust boundaries, threat controls and security verification |
 | [Implementation plan](docs/IMPLEMENTATION_PLAN.md) | Phase order, dependencies and evidence to collect |

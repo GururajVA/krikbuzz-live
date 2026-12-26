@@ -1,7 +1,8 @@
-import { reserveAIRequest } from './ai/admission.js';
+import { holdEditorialRequests, reserveEditorialRequest } from './ai/admission.js';
 import { startIntelligenceWorker } from './ai/jobs.js';
 import { createAIProvider } from './ai/provider.js';
 import { createAIRunner } from './ai/runtime.js';
+import { recordEditorialUsage } from './ai/usage.js';
 import { createDatabase } from './platform/database.js';
 import { readWorkerEnvironment } from './platform/env.js';
 import { createLogger } from './platform/logger.js';
@@ -18,19 +19,46 @@ function start(): void {
   const aiRedis = createRedisConnection(env.REDIS_URL, 'producer', logger);
   const database = createDatabase(env.DATABASE_URL);
   const provider = createAIProvider(env);
+  const fallback =
+    env.AI_FALLBACK_PROVIDER !== env.AI_PROVIDER
+      ? createAIProvider({ ...env, AI_PROVIDER: env.AI_FALLBACK_PROVIDER })
+      : undefined;
+  const budgetKey = (name: string) => `${env.REALTIME_CHANNEL_PREFIX}:ai:background:${name}`;
   const run = createAIRunner(
     provider,
     logger,
     env.AI_TIMEOUT_MS,
     env.AI_JOB_CONCURRENCY,
-    async () =>
-      (
-        await reserveAIRequest(
-          aiRedis,
-          `${env.REALTIME_CHANNEL_PREFIX}:ai:background`,
-          env.AI_JOB_REQUESTS_PER_MINUTE,
-        )
-      ).allowed,
+    (candidate) =>
+      reserveEditorialRequest(
+        aiRedis,
+        budgetKey(candidate.name),
+        candidate === fallback
+          ? env.AI_FALLBACK_REQUESTS_PER_MINUTE
+          : env.AI_JOB_REQUESTS_PER_MINUTE,
+        candidate === fallback ? env.AI_FALLBACK_REQUESTS_PER_DAY : env.AI_JOB_REQUESTS_PER_DAY,
+      ),
+    {
+      ...(fallback ? { fallback } : {}),
+      async onAttempt(attempt) {
+        const gemini = attempt.provider.name === 'gemini';
+        await Promise.all([
+          recordEditorialUsage(
+            database,
+            attempt,
+            gemini ? env.AI_GEMINI_INPUT_USD_PER_MILLION : env.AI_GROQ_INPUT_USD_PER_MILLION,
+            gemini ? env.AI_GEMINI_OUTPUT_USD_PER_MILLION : env.AI_GROQ_OUTPUT_USD_PER_MILLION,
+          ),
+          attempt.reason === 'rate_limit'
+            ? holdEditorialRequests(
+                aiRedis,
+                budgetKey(attempt.provider.name),
+                attempt.retryAfterSeconds ?? 60,
+              )
+            : undefined,
+        ]);
+      },
+    },
   );
   const intelligence = startIntelligenceWorker({
     database,
@@ -38,7 +66,9 @@ function start(): void {
     prefix: env.REALTIME_CHANNEL_PREFIX,
     logger,
     concurrency: env.AI_JOB_CONCURRENCY,
-    includeFallbacks: provider !== undefined,
+    includeFallbacks: Boolean(provider || fallback),
+    batchSize: env.AI_COMMENTARY_BATCH_SIZE,
+    batchWaitMs: env.AI_COMMENTARY_BATCH_WAIT_MS,
     run,
   });
   const worker = createFoundationWorker(redis, env.QUEUE_PREFIX, env.WORKER_CONCURRENCY, logger);

@@ -7,14 +7,18 @@ import {
 } from '@krikbuzz/shared';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
+import { holdEditorialRequests, reserveEditorialRequest } from '../src/ai/admission.js';
 import { answerMatch, readAnswerSnapshot } from '../src/ai/answer.js';
 import {
+  claimCommentaryBatch,
   claimIntelligenceJob,
+  processCommentaryBatch,
   processIntelligenceJob,
   startIntelligenceWorker,
 } from '../src/ai/jobs.js';
-import type { AIProvider } from '../src/ai/provider.js';
+import { AIProviderError, type AIProvider } from '../src/ai/provider.js';
 import { createAIRunner } from '../src/ai/runtime.js';
+import { recordEditorialUsage } from '../src/ai/usage.js';
 import { createApp } from '../src/app.js';
 import type { GeneratorInput } from '../src/matches/generator.js';
 import { createMatchesRouter } from '../src/matches/router.js';
@@ -352,5 +356,145 @@ test('independent worker drains persisted jobs to honest fallback without config
     expect(persisted.availableAt.getTime()).toBeGreaterThan(Date.now());
   } finally {
     await work.close();
+  }
+});
+
+test('claims full or aged batches exclusively and retries individual missing, duplicated or invalid plans', async () => {
+  const match = await fixture();
+  await match.ball(() => ({ ...dot, boundary: 6 }));
+  await match.ball();
+  const waitMs = 30_000;
+  expect(await claimCommentaryBatch(database, 5, waitMs, true, match.id)).toEqual([]);
+  for (let i = 0; i < 3; i++) await match.ball();
+  const claims = await Promise.all(
+    Array.from({ length: 2 }, () => claimCommentaryBatch(database, 5, waitMs, true, match.id)),
+  );
+  const jobs = claims.flat();
+  expect(jobs.map(({ seq }) => Number(seq)).sort()).toEqual([1, 2, 3, 4, 5]);
+  let calls = 0;
+  const results = await processCommentaryBatch(
+    database,
+    jobs,
+    runner(async (input) => {
+      calls++;
+      expect(input.name).toBe('commentary_batch');
+      expect(input.data).toMatchObject({
+        rows: expect.arrayContaining([
+          { seq: 1, outcome: expect.stringContaining('hits six'), score: '6/0', over: 1 },
+        ]),
+      });
+      return {
+        lines: [
+          { seq: 5, emphasis: 'delivery' },
+          { seq: 3, emphasis: '999 runs' },
+          { seq: 2, emphasis: 'over' },
+          { seq: 999, emphasis: 'score' },
+          { seq: 2, emphasis: 'score' },
+          { seq: 1, emphasis: 'score' },
+        ],
+      };
+    }),
+  );
+  expect(calls).toBe(1);
+  expect(
+    results
+      .filter((result) => result?.source === 'generated')
+      .map((result) => result?.seq)
+      .sort(),
+  ).toEqual([1, 5]);
+  expect(results.find((result) => result?.seq === 1)).toMatchObject({
+    text: expect.stringContaining('6/0'),
+  });
+  expect(JSON.stringify(results)).not.toContain('999');
+  const pending = await database.intelligenceJob.findMany({
+    where: { matchId: match.id, completedAt: null },
+  });
+  expect(pending.map(({ seq }) => Number(seq)).sort()).toEqual([2, 3, 4]);
+  await database.intelligenceJob.updateMany({
+    where: { matchId: match.id, completedAt: null },
+    data: { availableAt: new Date(0) },
+  });
+  const retries = await claimCommentaryBatch(database, 5, waitMs, true, match.id);
+  const recovered = await processCommentaryBatch(
+    database,
+    retries,
+    runner(async () => ({
+      lines: retries.map(({ seq }) => ({ seq: Number(seq), emphasis: 'over' })),
+    })),
+  );
+  expect(recovered).toHaveLength(3);
+  expect(recovered.every((update) => update?.source === 'generated')).toBe(true);
+  expect(
+    await database.intelligenceJob.count({ where: { matchId: match.id, completedAt: null } }),
+  ).toBe(0);
+});
+
+test('shares a rate-limit cooldown and meters both provider attempts during failover', async () => {
+  const key = `test-editorial-${randomUUID()}`;
+  const model = `usage-${randomUUID()}`;
+  const primary: AIProvider = {
+    name: 'primary',
+    model,
+    generate: async () => {
+      throw new AIProviderError('rate_limit', 120);
+    },
+  };
+  const secondary: AIProvider = {
+    name: 'secondary',
+    model,
+    generate: async (_request, _signal, meter) => {
+      meter?.({ inputTokens: 80, outputTokens: 20 });
+      return { lines: [{ seq: 1, emphasis: 'score' }] };
+    },
+  };
+  const consume = createAIRunner(
+    primary,
+    logger,
+    1_000,
+    1,
+    (candidate) => reserveEditorialRequest(redis, `${key}:${candidate.name}`, 2, 2),
+    {
+      fallback: secondary,
+      async onAttempt(attempt) {
+        if (attempt.retryAfterSeconds)
+          await holdEditorialRequests(
+            redis,
+            `${key}:${attempt.provider.name}`,
+            attempt.retryAfterSeconds,
+          );
+        await recordEditorialUsage(database, attempt, 0.1, 0.4);
+      },
+    },
+  );
+  try {
+    const match = await fixture();
+    await match.ball();
+    const first = await claimCommentaryBatch(database, 1, 0, true, match.id);
+    expect(first).toMatchObject([{ matchId: match.id, seq: 1n }]);
+    expect(await processCommentaryBatch(database, first, consume)).toMatchObject([
+      { source: 'generated' },
+    ]);
+    expect(await reserveEditorialRequest(redis, `${key}:primary`, 2, 2)).toBe(false);
+    expect(await redis.ttl(`${key}:primary:cooldown`)).toBeGreaterThan(100);
+    const admitted = await Promise.all(
+      Array.from({ length: 3 }, () => reserveEditorialRequest(redis, `${key}:secondary`, 2, 2)),
+    );
+    expect(admitted.filter(Boolean)).toHaveLength(1);
+    const totals = await database.aiUsageHour.findMany({
+      where: { model },
+      orderBy: { provider: 'asc' },
+    });
+    expect(totals).toMatchObject([
+      { provider: 'primary', requests: 1n, rateLimitedRequests: 1n, unmeteredRequests: 1n },
+      {
+        provider: 'secondary',
+        requests: 1n,
+        inputTokens: 80n,
+        outputTokens: 20n,
+        estimatedNanoUsd: 16000n,
+      },
+    ]);
+  } finally {
+    await database.aiUsageHour.deleteMany({ where: { model } });
   }
 });

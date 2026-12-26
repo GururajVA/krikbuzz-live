@@ -6,7 +6,7 @@ import type { Logger } from 'pino';
 import { Prisma } from '../generated/prisma/client.js';
 import type { Database } from '../platform/database.js';
 import { scoreChannel } from '../realtime/channels.js';
-import { planCommentary, planSummary } from './editorial.js';
+import { planCommentary, planCommentaryBatch, planSummary } from './editorial.js';
 import type { AIFailure, AIRunner } from './runtime.js';
 
 type Job = {
@@ -19,13 +19,18 @@ type Job = {
 };
 type WithoutRevision<T> = T extends IntelligenceFrame ? Omit<T, 'revision'> : never;
 
-export async function claimIntelligenceJob(database: Database, includeFallbacks = true) {
+export async function claimIntelligenceJob(
+  database: Database,
+  includeFallbacks = true,
+  kind?: Job['kind'],
+) {
   const token = randomUUID();
   const [job] = await database.$queryRaw<Omit<Job, 'token'>[]>`
     WITH due AS (
       SELECT match_id, seq, kind FROM intelligence_jobs
       WHERE completed_at IS NULL AND available_at <= statement_timestamp()
         ${includeFallbacks ? Prisma.empty : Prisma.sql`AND result IS NULL`}
+        ${kind ? Prisma.sql`AND kind = ${kind}` : Prisma.empty}
         AND (lease_until IS NULL OR lease_until <= statement_timestamp())
       ORDER BY available_at, match_id, seq, kind
       LIMIT 1 FOR UPDATE SKIP LOCKED
@@ -39,11 +44,52 @@ export async function claimIntelligenceJob(database: Database, includeFallbacks 
   return job ? { ...job, token } : undefined;
 }
 
+export async function claimCommentaryBatch(
+  database: Database,
+  size: number,
+  waitMs: number,
+  includeFallbacks: boolean,
+  onlyMatchId?: string,
+) {
+  const token = randomUUID();
+  const eligibility = Prisma.sql`completed_at IS NULL AND kind = 'commentary'
+    AND available_at <= statement_timestamp()
+    AND (lease_until IS NULL OR lease_until <= statement_timestamp())
+    ${onlyMatchId ? Prisma.sql`AND match_id = ${onlyMatchId}::uuid` : Prisma.empty}
+    ${includeFallbacks ? Prisma.empty : Prisma.sql`AND result IS NULL`}`;
+  const jobs = await database.$queryRaw<Omit<Job, 'token'>[]>`
+    WITH candidates AS MATERIALIZED (
+      SELECT match_id, available_at FROM intelligence_jobs WHERE ${eligibility}
+      ORDER BY available_at, match_id, seq LIMIT 96
+    ), seed AS (
+      SELECT match_id FROM candidates GROUP BY match_id
+      HAVING count(*) >= ${size} OR
+        min(available_at) <= statement_timestamp() - ${waitMs} * interval '1 millisecond'
+      ORDER BY min(available_at), match_id LIMIT 1
+    ), due AS MATERIALIZED (
+      SELECT match_id, seq, available_at FROM intelligence_jobs
+      WHERE ${eligibility} AND match_id = (SELECT match_id FROM seed)
+      ORDER BY available_at, seq LIMIT ${size} FOR UPDATE SKIP LOCKED
+    ), ready AS (
+      SELECT count(*) >= ${size} OR
+        min(available_at) <= statement_timestamp() - ${waitMs} * interval '1 millisecond' AS ready
+      FROM due
+    )
+    UPDATE intelligence_jobs AS jobs
+    SET lease_token = ${token}::uuid, lease_until = clock_timestamp() + interval '60 seconds',
+        attempts = jobs.attempts + 1
+    FROM due, ready
+    WHERE ready.ready AND (jobs.match_id, jobs.seq) = (due.match_id, due.seq) AND jobs.kind = 'commentary'
+    RETURNING jobs.match_id AS "matchId", jobs.seq, jobs.kind, jobs.innings_id AS "inningsId", jobs.attempts
+  `;
+  return jobs.map((job) => ({ ...job, token }));
+}
+
 function retrySeconds(attempts: number, reason: AIFailure | undefined) {
   if (reason === 'unconfigured') return 60;
   if (reason === 'rate_limit') return 60 + Math.floor(Math.random() * 15);
   if (reason === 'budget' || reason === 'busy') return 20 + Math.floor(Math.random() * 10);
-  return Math.min(900, 10 * 2 ** Math.min(7, attempts - 1));
+  return Math.min(900, 10 * 2 ** Math.min(7, attempts - 1) + Math.floor(Math.random() * 10));
 }
 
 export async function finishIntelligenceJob(
@@ -95,7 +141,7 @@ export async function finishIntelligenceJob(
   });
 }
 
-export async function processIntelligenceJob(database: Database, job: Job, run: AIRunner) {
+async function loadSource(database: Database, job: Job) {
   const delivery = await database.delivery.findUniqueOrThrow({
     where: { matchId_seq: { matchId: job.matchId, seq: job.seq } },
     select: { event: true },
@@ -103,12 +149,21 @@ export async function processIntelligenceJob(database: Database, job: Job, run: 
   const ball = ballEventSchema.parse(delivery.event);
   if (BigInt(ball.seq) !== job.seq || ball.inningsId !== job.inningsId)
     throw new Error('Intelligence job source does not match its delivery.');
-  const identity = {
+  return ball;
+}
+
+function sourceIdentity(ball: Awaited<ReturnType<typeof loadSource>>) {
+  return {
     matchId: ball.matchId,
     seq: ball.seq,
     cycleId: ball.cycleId,
     inningsId: ball.inningsId,
   };
+}
+
+export async function processIntelligenceJob(database: Database, job: Job, run: AIRunner) {
+  const ball = await loadSource(database, job);
+  const identity = sourceIdentity(ball);
   if (job.kind === 'commentary') {
     const plan = await planCommentary(ball, run);
     return finishIntelligenceJob(
@@ -133,14 +188,58 @@ export async function processIntelligenceJob(database: Database, job: Job, run: 
   );
 }
 
+export async function processCommentaryBatch(
+  database: Database,
+  jobs: readonly Job[],
+  run: AIRunner,
+) {
+  const matchId = jobs[0]?.matchId;
+  if (!matchId) return [];
+  if (jobs.some((job) => job.matchId !== matchId || job.kind !== 'commentary'))
+    throw new Error('A commentary batch must contain only commentary jobs from one match.');
+  const deliveries = await database.delivery.findMany({
+    where: { matchId, seq: { in: jobs.map(({ seq }) => seq) } },
+    select: { seq: true, event: true },
+  });
+  const bySequence = new Map(
+    deliveries.map(({ seq, event }) => [seq, ballEventSchema.parse(event)]),
+  );
+  const balls = jobs.map((job) => {
+    const ball = bySequence.get(job.seq);
+    if (!ball || BigInt(ball.seq) !== job.seq || ball.inningsId !== job.inningsId)
+      throw new Error('Commentary job source does not match its delivery.');
+    return ball;
+  });
+  const plans = await planCommentaryBatch(balls, run);
+  const updates = [];
+  for (const [index, ball] of balls.entries()) {
+    const plan = plans[index]!;
+    updates.push(
+      await finishIntelligenceJob(
+        database,
+        jobs[index]!,
+        {
+          ...sourceIdentity(ball),
+          type: 'commentary',
+          source: plan.source,
+          text: plan.text,
+        },
+        plan.source === 'fallback' ? plan.reason : undefined,
+      ),
+    );
+  }
+  return updates;
+}
+
 async function recordBacklog(database: Database, logger: Logger) {
   const [row] = await database.$queryRaw<
-    { pending: number; ready: number; oldestDueAt: Date | null }[]
+    { pending: number; ready: number; provisional: number; oldestDueAt: Date | null }[]
   >`
     SELECT count(*)::int AS pending,
       count(*) FILTER (WHERE available_at <= clock_timestamp())::int AS ready,
+      count(*) FILTER (WHERE result IS NOT NULL)::int AS provisional,
       min(available_at) FILTER (WHERE available_at <= clock_timestamp()) AS "oldestDueAt"
-    FROM (SELECT available_at FROM intelligence_jobs WHERE completed_at IS NULL ORDER BY available_at LIMIT 10001) AS backlog
+    FROM (SELECT available_at, result FROM intelligence_jobs WHERE completed_at IS NULL ORDER BY available_at LIMIT 10001) AS backlog
   `;
   logger.info(row ?? {}, 'Intelligence job backlog (counts capped at 10001)');
 }
@@ -153,6 +252,8 @@ export function startIntelligenceWorker(options: {
   concurrency: number;
   run: AIRunner;
   includeFallbacks: boolean;
+  batchSize?: number;
+  batchWaitMs?: number;
 }) {
   const { database, redis, prefix, logger, concurrency, run } = options;
   const stopping = new AbortController();
@@ -161,16 +262,33 @@ export function startIntelligenceWorker(options: {
   async function consume() {
     while (!stopping.signal.aborted) {
       try {
-        const job = await claimIntelligenceJob(database, options.includeFallbacks);
-        if (!job) {
+        const summary = await claimIntelligenceJob(
+          database,
+          options.includeFallbacks,
+          'innings_summary',
+        );
+        const jobs = summary
+          ? []
+          : await claimCommentaryBatch(
+              database,
+              options.batchSize ?? 6,
+              options.includeFallbacks ? (options.batchWaitMs ?? 12_000) : 0,
+              options.includeFallbacks,
+            );
+        if (!summary && !jobs.length) {
           await pause(400);
           continue;
         }
-        const update = await processIntelligenceJob(database, job, run);
-        if (update && redis.status === 'ready')
+        const updates = summary
+          ? [await processIntelligenceJob(database, summary, run)]
+          : await processCommentaryBatch(database, jobs, run);
+        // Reconciliation reads through the latest revision. One nudge covers the batch.
+        const update = updates.filter((item) => item !== undefined).at(-1);
+        const matchId = summary?.matchId ?? jobs[0]?.matchId;
+        if (update && matchId && redis.status === 'ready')
           void redis
             .publish(
-              scoreChannel(prefix, job.matchId),
+              scoreChannel(prefix, matchId),
               JSON.stringify({
                 version: 1,
                 intelligenceRevision: update.revision,
