@@ -162,6 +162,13 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Ran a local production process and dependency restart drill. `demo` advanced from 188 to 203 in 30 seconds without a visitor. Redis interruption preserved scoring, PostgreSQL recovery resumed deliveries without restarting the API, and the simulator process restarted automatically. The public history API returned all 217 stored deliveries in order. The bounded sampler verified all three health paths and reported container, PostgreSQL and Redis usage. [Operations runbook](OPERATIONS.md), [test report](TEST_REPORT.md#unattended-operation-rehearsal).
 - The local production proxy delivered 120 balls to 50 simultaneous clients with all 6,000 receipts, zero misses/duplicates/reorders and 318.7 ms conservative maximum latency. Replay verification passed. A separate 136-delivery database sample had a 2,023 ms maximum healthy gap. The checksum-verified backup restored `demo` with all 410 deliveries and the new AI usage schema. The public run and off-host backup qualification remain pending. [Measurement](PERFORMANCE_REPORT.md#unattended-operations-proxy-verification).
 
+## Prompt 13D — Evaluator contract and documentation reconciliation
+
+- Removed the historical-coordinate check that returned HTTP 428 for body-only predictions. Resolve the numeric body within the current fixture or its upcoming opener when the current fixture has ended. Explicit `If-Match` remains optional and rejects stale IDs. Both forms take the same window lock, and PostgreSQL enforces one pick per fan and window. The scoring and settlement paths retain 10/3/0 awards and live revisions. [Prediction contract](API_CONTRACT.md#m4-predictions-and-leaderboard) · [Decision D41](DECISIONS.md).
+- Reconciled the documentation with the supplied M1–M7, G1–G2 and A–C classifications, actual frontend stack, PostgreSQL-backed domain jobs, BullMQ foundation probe, and the bounded prediction history. Added common SSH private-key names to Git and Docker ignore rules.
+- On isolated PostgreSQL and Redis, all 27 unit, 37 integration and 18 Playwright tests passed. The targeted five-case prediction suite also passed. Formatting, lint, strict types, the production workspace build, Compose validation and all three production image builds passed. The production and full workspace dependency audits found zero advisories. [Verification](TEST_REPORT.md#prompt-13d-verification).
+- Both full-cadence WebSocket runs delivered all 6,000 pairs and passed cross-gateway replay. The first run exceeded the conservative one-second limit on 50 pairs. The unchanged rerun had zero late pairs and an 88.6 ms maximum. Public-load verification remains pending. [Measurements](PERFORMANCE_REPORT.md#prompt-13d-websocket-regression).
+
 ## Pending
 
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
@@ -174,8 +181,8 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 
 | Blocked deliverable | Needed input |
 | --- | --- |
-| Exact HTTP and WebSocket operation and payload definitions | Authoritative API specification and canonical examples |
-| Per-criterion test and point mapping, mandatory/good-to-have/bonus split | Official rubric and feature classification |
+| Compatibility beyond the supplied HTTP and WebSocket contracts | External evaluator fixtures and any additional canonical examples |
+| Detailed point mapping within the confirmed evaluation categories | Official per-criterion and individual bonus allocations |
 | Official overrides to the documented T20, prediction and engagement defaults | Additional competition, prediction, chat and extended-feature rules where prescribed |
 | Evaluation-period coverage | Actual hosting term and observed availability |
 | Verified competition compliance and required disclosures | Official AI-assistance and project-ownership policy, and genuine project evidence |

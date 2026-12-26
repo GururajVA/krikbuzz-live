@@ -21,10 +21,10 @@ The implementation covers health and readiness, authentication, autonomous T20 s
 | --- | --- |
 | Next.js web | Render match and scorecard views, predictions, leaderboards, fan chat and AI features. Use TanStack Query for server data and Zustand for local interface and connection state. Reconcile socket events with the cached match view and the last applied cursor. |
 | Express API and native WebSocket gateway | Validate requests, enforce access, provide HTTP reads and writes, and serve ordered WebSocket subscriptions. A gateway replica can resume a subscription using PostgreSQL and Redis without requiring session affinity. |
-| Simulator and relay | Run independently of browser sessions. The simulator advances persisted fixtures. The relay publishes committed changes and dispatches durable work for settlement, AI and notifications. |
-| Background workers | Consume BullMQ jobs with separate resource bounds for settlement, AI and notifications. Reconcile missing work and make each durable effect idempotent. |
-| PostgreSQL and Prisma | Store authoritative fixtures, simulator position, match events, projections, predictions, settlements and outbox records. Persist pending moderation and AI jobs and their validated results. |
-| Redis and BullMQ | Fan out updates across gateway replicas and dispatch jobs. Recovery uses PostgreSQL if a subscriber misses an update or Redis loses pending work. |
+| Simulator and relay | The simulator advances persisted fixtures without browser sessions. The relay leases committed outbox rows, publishes Redis notices and settles ready prediction windows in PostgreSQL. |
+| Background worker | Claims commentary, innings summary and wicket notification work from PostgreSQL. Expiring leases and completion checks fence retries. Provider calls run outside score and lease transactions. |
+| PostgreSQL and Prisma | Store authoritative fixtures, simulator position, match events, projections, predictions, settlements, approved chat, outbox records and durable worker jobs and results. |
+| Redis and BullMQ | Redis carries advisory cross-replica notices and shared rate limits. BullMQ implements the independent `foundation` queue's `health-probe` job. Gateways recover missed events from PostgreSQL. |
 
 ```mermaid
 flowchart LR
@@ -40,6 +40,8 @@ flowchart LR
     Relay -->|Per-match sequence notice| Redis[("Redis pub/sub")]
     Redis -->|Advisory wake-up| API1
     Redis -->|Advisory wake-up| API2
+    Worker["AI and push worker"] <-->|Durable jobs and leases| DB
+    Worker -->|Intelligence revision notice| Redis
 ```
 
 ## State transitions and real-time delivery
@@ -48,7 +50,7 @@ flowchart LR
 2. Serialize competing writes per match. In one PostgreSQL transaction, verify the expected simulator position, reserve the next ordered event position, append the delivery under a unique logical key, update the projection and simulator state, and record the outbox intent. A deterministic reducer tracks legal balls separately from delivery attempts and derives scorecards and results from persisted cricket facts.
 3. The relay leases committed outbox rows, publishes advisory notices to Redis and acknowledges only published leases. An expired lease can repeat a notice. A gateway uses the notice to reconcile the PostgreSQL head for its subscribed match rooms.
 4. Register a resuming session before reading the committed high-water mark. Replay to that boundary and retain only the highest confirmed newer head during replay. One writer fetches and sends the contiguous missing suffix. Each gateway also batches PostgreSQL head checks every 350 ms for active rooms, including after Redis loss, so an unannounced final ball is still delivered.
-5. Open the next prediction window during its predecessor over. Submissions take a shared lock on the row closed by the first attempted delivery. One unique key allows one pick per fan and window. The simulator records a complete total or cancellation intent with the final delivery. A background worker settles that intent and commits a separate prediction revision. API replicas reconcile it from PostgreSQL, including when Redis is down.
+5. Open the next prediction window during its predecessor over. Resolve a body-only submission within the current fixture. Once that fixture ends, resolve its successor's first-over opener until the first attempt locks it. The optional `If-Match` header binds a specific advertised window, including a preview. Submissions take a shared lock on the row closed by the first attempted delivery. One unique key allows one pick per fan and window. The simulator records a complete total or cancellation intent with the final delivery. The relay settles that intent and commits a separate prediction revision. API replicas reconcile it from PostgreSQL, including when Redis is down.
 
 ```mermaid
 sequenceDiagram
@@ -58,7 +60,7 @@ sequenceDiagram
     participant S as Simulator
     participant R as Settlement worker
     participant G as WebSocket gateways
-    F->>A: Submit bucket with window ID
+    F->>A: Submit innings, over and bucket with optional If-Match
     A->>P: Lock window FOR SHARE and insert unique pick
     S->>P: Lock window on first attempted delivery
     S->>P: Commit final total or cancellation with ball
@@ -87,7 +89,7 @@ Gemini and Groq adapters classify plain text with a structured verdict and a dea
 
 ## AI, security and mobile behavior
 
-The responsive Next.js frontend keeps one socket in a match-scoped layout while navigating between overview, scorecard, predictions, leaderboard, chat and questions. Charts are derived from committed deliveries through the applied score sequence. Browsing older commentary or chat anchors its reading position until the fan returns to the latest item. The browser revalidates the administrator's current role before showing simulation controls. [Frontend modules and browser checks](docs/DEVELOPER_GUIDE.md#m7-frontend-modules).
+The responsive Next.js and React frontend uses Tailwind CSS, custom styles, Zustand and TanStack Query. A match-scoped layout keeps one socket while navigating between overview, scorecard, predictions, leaderboard, chat and questions. Charts are derived from committed deliveries through the applied score sequence. Browsing older commentary or chat anchors its reading position until the fan returns to the latest item. The browser revalidates the administrator's current role before showing simulation controls. [Frontend modules and browser checks](docs/DEVELOPER_GUIDE.md#m7-frontend-modules).
 
 Delivery insertion creates durable AI jobs in PostgreSQL with a trigger. The separate worker claims due jobs with expiring leases, releases the database before model I/O, and commits fenced results and notification revisions. The simulator and gateways never wait for a provider. Results are keyed by source delivery or innings, so slow work can finish after a later ball or fixture. [Job and replay design](docs/ENGAGEMENT.md#ball-commentary-and-innings-summary).
 
@@ -119,5 +121,7 @@ The public HTTPS application and WSS gateway must remain operational independent
 ## Release verification
 
 Verify public endpoints from an independent client. The 50-client run must deliver every committed ball to every connected client within 1 second, measured conservatively from the database commit to complete WebSocket receipt. Exact reconnect tests compare all missed balls with the database sequence, including changes during replay and cycle rollover. The [100,000-client model](docs/CAPACITY.md) estimates bandwidth, gateway count, replay load and hosted cost for later validation.
+
+The production topology and restart behavior have been exercised locally. Public HTTPS/WSS, a credentialed AI run and evaluation-period availability are pending. [Test report](docs/TEST_REPORT.md) · [Operations](docs/OPERATIONS.md).
 
 Observe fixture progress after restarting the simulator and infrastructure without a site visit. Verify idle sockets and committed data across releases and restoration. Exercise provider timeouts and budget exhaustion while measuring actual score progression. Record evidence in [Progress](docs/PROGRESS.md) and [Test matrix](docs/TEST_MATRIX.md). Maintain source references and reasoning in the [Developer guide](docs/DEVELOPER_GUIDE.md).

@@ -19,7 +19,7 @@ sequenceDiagram
     participant G as Redis and WebSocket gateway
     S->>P: Commit delivery, score, outbox and AI job identities
     P-->>S: Score can publish immediately
-    W->>P: Claim a due job under a 30-second lease
+    W->>P: Claim a due summary or bounded commentary batch under a lease
     W->>L: Request a constrained editorial plan
     L-->>W: Select emphasis or three fact IDs
     W->>P: Fence by lease token and commit result plus auxiliary revision
@@ -28,11 +28,11 @@ sequenceDiagram
 ```
 
 - A delivery insert enqueues one commentary job, including wides and no-balls. Its terminal event also enqueues one innings-summary job. The job keys, delivery foreign key and unique summary per innings enforce stable identities. The migration backfills deliveries already in PostgreSQL. Score data and AI intent commit together without provider or Redis I/O in the simulator.
-- Each worker slot claims one due job using the partial due index and `FOR UPDATE SKIP LOCKED`. PostgreSQL holds the durable queue so a Redis interruption cannot lose work. The existing BullMQ foundation worker remains separate. Provider calls happen outside the lease transaction. On retry, the lease token fences a stale or superseded completion.
+- Each worker slot claims a due summary with a 30-second lease or a ready, same-match commentary batch with a 60-second lease, using the partial due indexes and `FOR UPDATE SKIP LOCKED`. PostgreSQL holds the durable jobs. Provider calls happen outside the claim transaction and each job's lease token fences its completion. BullMQ carries only the independent `foundation` health probe. [Worker jobs](../apps/api/src/ai/jobs.ts).
 - The provider picks a short commentary emphasis from the immutable delivery snapshot. The renderer derives wording from the actual bowler, batter, runs, extras, dismissal, over and committed score. There are no shot names or directions in the simulation data. For summaries, the terminal event provides a catalog of verified facts. The provider selects exactly three distinct IDs and the renderer inserts their server-written sentences. The structured provider contract accepts no free-form factual claims.
 - If the provider times out, returns an invalid plan, hits quota or is unavailable, write factual fallback. A later valid plan can upgrade it once. Provider failures back off exponentially up to 15 minutes, explicit provider rate limits wait at least a minute, and a full shared budget delays retries. An unconfigured worker writes first-pass fallback and leaves upgrades for a configured worker. Unchanged fallback retries do not allocate revisions.
 - A transaction stores the current result and an immutable notification with a match-scoped revision. Redis wakes gateways quickly, and PostgreSQL reconciliation covers missed or duplicate notices. Results can arrive out of ball order. The browser keys by kind and source sequence and retains the higher revision, while the scoreboard keeps its own cursor.
-- Every 30 seconds the worker logs pending and due counts and oldest due time, with counts capped at 10,001. Provider throughput must exceed new-job arrival to clear a backlog. Monitor this together with provider rate limits and fallback rates before release.
+- Every 30 seconds the worker logs pending, due and provisional counts and oldest due time, with counts capped at 10,001. The worker applies per-provider request budgets and a shared 429 cooldown. Optional failover, returned token counts and hourly cost estimates are described in the [operations runbook](OPERATIONS.md#ai-quotas-and-recovery).
 
 ## Grounded question answering
 

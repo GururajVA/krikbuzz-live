@@ -23,20 +23,24 @@ The [original supplied brief](#original-problem-statement), [official submission
 | R13 | Voice interaction | Supported users can interact with a real voice flow. |
 | R14 | Mobile-first user experience | User-facing flows have loading, empty, error and success states. Live, reconnecting and offline data are clearly distinguished. |
 
-Treat R01–R10 and R14 as the first delivery priority, pending the official classification. Push, offline and voice are explicit goals. Their scoring tier and acceptance details remain open. The brief supplies no additional named good-to-have items, confirmed bonus assignments or optional exclusions.
+| Evaluation group | Supplied scope |
+| --- | --- |
+| Mandatory M1–M7 | M1 authentication and authorization, M2 autonomous simulation and durable scorecards, M3 ordered WebSockets and replay, M4 predictions and standings, M5 moderated chat, M6 ball commentary and grounded Ask, M7 responsive frontend |
+| Good-to-have G1–G2 | G1 Redis-based horizontal scaling, G2 grounded innings summaries |
+| Bonuses A–C | A wicket Web Push, B installable PWA and offline scorecards, C voice Ask the Match |
 
 ## Engineering and evaluation requirements
 
 | ID | Area | Scope |
 | --- | --- | --- |
 | E01 | Contract and server boundaries | Preserve the prescribed API. Enforce authentication, authorization, validation and prediction locking server-side. |
-| E02 | Durable, derived state | PostgreSQL is authoritative. Persist match events and derive statistics, predictions and rankings from actual data. Redis carries transient delivery and queues. |
+| E02 | Durable, derived state | PostgreSQL is authoritative for match events, prediction results, rankings and domain jobs. Redis carries transient notices and rate-limit state. |
 | E03 | AI isolation and grounding | Run AI outside simulation and score delivery. Use actual cricket facts. Deliver real AI features and show degraded states when a provider is unavailable. |
-| E04 | Engineering quality and security | Use the specified stack, keep code modular and typed, and protect credentials. Review existing work and keep dependencies proportionate. |
+| E04 | Engineering quality and security | Keep code modular and typed, protect credentials and keep dependencies proportionate. The challenge allows any stack. The [architecture](ARCHITECTURE.md#version-baseline) documents the implementation choices. |
 | E05 | Verification and workflow | Test alongside each feature. Preserve existing behavior and assertions, verify claims, and use incremental Git commits. Prioritize mandatory scope. |
 | E06 | Deployment and reproducibility | Use pnpm workspaces, Docker and Docker Compose, and GitHub Actions. Select compatible stable versions and document the choices. |
 
-The evaluation target is **100 core points plus 30 bonus points**. The brief supplies the totals. Criterion weights, pass thresholds beyond sub-second updates, feature classification and evaluator fixtures are open. The submission requirements below apply alongside the product evaluation. Use the [test matrix](TEST_MATRIX.md) as a provisional evidence map and attach exact criterion identifiers once the rubric is available.
+The supplied category totals are **100 core points plus 30 bonus points**. The supplied feature classifications are listed above. Detailed scoring and evaluator fixtures remain open, including the allocation among individual bonus features. Use the [test matrix](TEST_MATRIX.md) for evidence by requirement.
 
 ## Official submission requirements
 
@@ -88,6 +92,11 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 | T07 | Simulation progress remains independent of LLM latency, errors and rate limits. |
 | T08 | Create a documented monorepo layout and implementation-ready architecture for data, frontend, backend, HTTP, WebSocket, scoring, recovery, predictions, AI, chat, Redis, scaling, security and deployment. Provide ordered implementation phases with acceptance, dependencies and commands. |
 
+## M4 prediction requirements
+
+- `POST /api/matches/:id/predictions` accepts an authenticated fan and exactly `innings`, `over` and `bucket` in the body. A header is optional. Eligible body-only requests work after rollover and an explicit ID for a stale fixture is rejected.
+- Accept one prediction per fan and over in each fixture. Close the window on the first attempted delivery even when it is a wide or no-ball. Settle from the committed team runs and award 10 for exact, 3 for adjacent and 0 for other picks. [Prediction contract](API_CONTRACT.md#m4-predictions-and-leaderboard).
+
 ## M5 fan chat requirements
 
 - `POST /api/matches/:id/chat` accepts `{"text":"..."}` from authenticated users. Isolate rooms by match. Persist only approved messages in PostgreSQL, publish them through Redis and WebSocket gateways, and provide paginated history with deterministic order and duplicate protection. Display the author, message and timestamp as plain text with a validated length limit.
@@ -98,8 +107,8 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 
 ## M6 and G2 grounded intelligence requirements
 
-- Queue a short commentary line for every committed delivery, including extras. The provider can use only its structured delivery facts. Never invent participants, statistics, match circumstances, shot types or directions. Persist the result against the source sequence and send a separate WebSocket update.
-- End each innings with an asynchronous summary containing exactly three verified highlights. Keep one durable summary per innings and announce its availability.
+- M6 queues a short commentary line for every committed delivery, including extras. The provider can use only its structured delivery facts. Never invent participants, statistics, match circumstances, shot types or directions. Persist the result against the source sequence and send a separate WebSocket update.
+- G2 ends each innings with an asynchronous summary containing exactly three verified highlights. Keep one durable summary per innings and announce its availability.
 - Use server-side Gemini or Groq configuration, bounded concurrency, request deadlines, retry policies, backlog observability and idempotent completion. Keep provider latency and failure outside score persistence and broadcasting. Identify factual fallback explicitly and retry it when eligible.
 - `POST /api/matches/:id/ask` accepts `{"question":"..."}` and returns `{"answer":"..."}`. Allowlist intents and use one committed snapshot for score, top scorer, leading wicket-taker, run rates, overs, boundaries, extras, partnerships, individual figures, result, innings comparison and remaining chase deliveries. Only server functions calculate or format numerical facts.
 - Reject secret requests and instruction overrides, use bounded inputs and rate limits, and explain missing, unsupported, ambiguous and future information honestly. Verify fabricated values, malformed provider output, timeout and backlog behavior. Keep the credential-gated live provider smoke separate from deterministic automated tests. [M6 contract](API_CONTRACT.md#m6-and-g2-match-intelligence).
@@ -108,20 +117,22 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 
 | ID | Open input | Working assumption and impact |
 | --- | --- | --- |
-| A01 | Exact HTTP and WebSocket contracts, including evaluator fixtures | [API contract](API_CONTRACT.md) records the missing fields. Public routes, payloads and protocol behavior depend on this input. Independent domain and infrastructure work can proceed in a later authorized phase. |
-| A02 | Official rubric, core/bonus allocation and good-to-have list | Prioritize correctness, recovery and concurrency, then engagement and AI. Plan push, offline and voice as explicitly requested scope whose rubric tier remains open. |
+| A01 | Evaluator fixtures and any additional canonical wire examples | [API contract](API_CONTRACT.md) records the supplied operations and the application extensions. The local contract suite exercises the supplied shapes. |
+| A02 | Detailed rubric and point allocation within the supplied category totals | Apply the confirmed M1–M7, G1–G2 and A–C classifications and retain evidence for each requirement. |
 | A03 | Official fixture inputs, roster data and applicable exceptions | M2 schedules every two seconds to meet its three-second delivery bound. Use the [simplified T20 design](CRICKET_RULES.md) with seeded cycles and a deterministic test clock. Record the actual cadence and fixtures in evaluation runs. |
-| A04 | Official prediction categories, points, tie-breaks, leaderboard scope and wire-level identity | Use the [provisional prediction rules](CRICKET_RULES.md#over-predictions-and-ranking) with an upcoming-over window, a shared/exclusive lock boundary and cycle-scoped ranking. The official policy and contract supersede defaults when supplied. |
+| A04 | Further organizer rules for tie-breaks or leaderboard scope | M4 supplies the three-field prediction body, bucket values and 10/3/0 points. The implemented policy defines incomplete overs, cycle-scoped ranking and a shared window lock. [Prediction rules](CRICKET_RULES.md#over-predictions-and-ranking). |
 | A05 | Evaluator fixtures, socket protocol and any replay retention beyond the evaluation window | Enforce all-pair 50-client delivery, report max and percentiles, and compare complete ordered history against committed rows. Keep all score events queryable through evaluation. See [Real-time verification](REALTIME.md#acceptance-verification). |
 | A06 | Chat rules, access, retention and moderation verdicts | Plan per-match chat with authenticated posting, moderation before public display and explicit handling for delayed or unavailable verdicts. Confirm profiles, roles, categories, retention and appeals if required. |
 | A07 | AI models, budget, question scope and required response format | Plan a server-side Gemini/Groq provider choice, with match-scoped committed evidence and abstention when evidence is insufficient. Confirm provider credentials and the live verification budget during AI integration. |
 | A08 | Push triggers, offline depth, voice scope and supported browsers | Plan opt-in Web Push, a timestamped cached public scorecard and voice-assisted match Q&A with a text path. Confirm the required triggers, retention and browser/device matrix before implementation. |
-| A09 | Guest access, account lifecycle and deployment target | Plan public score viewing and protected user writes, pending the contract. Use Compose for the reproducible environment and GitHub Actions for verification. A deployment target and delivery workflow remain open. |
+| A09 | Deployment target and any additional account lifecycle operations | Scores and replay are public. Fan and admin writes use the supplied Bearer roles. Use Compose locally and qualify the approved host and GitHub Actions workflow before submission. |
 | A10 | Competition time zone for the repository cutoff and evaluation end date | Preserve the stated local date and time and retain GitHub's actual creation timestamp with its offset. Confirm the organizer's time zone if the timestamp is close enough to the cutoff for the offset to affect eligibility. Allow hosting margin to cover all of January 31, 2027 while the offset is open. |
 | A11 | Full rules on AI-assisted development, disclosures and project ownership | Verify the organizer's policy before attesting to compliance. Preserve real development history and evidence. The candidate will use the implementation guide and actual code to prepare for the description-based interview. |
 | A12 | Hosting plan, evaluation-period budget and public release environment | Compare always-running hosted options against process restart behavior, no-traffic WebSocket behavior, durable storage, logs and quota/cost limits. Provider selection and deployment verification remain pending. |
 
 ## Original problem statement
+
+The original project brief is retained below. Prompt 13D confirms that the evaluator accepts any technology stack.
 
 > Act as a Principal Full Stack Engineer, Distributed Systems Architect, AI Engineer, UI/UX Designer and QA Engineer responsible for building a production-quality application called Krikbuzz Live.
 >

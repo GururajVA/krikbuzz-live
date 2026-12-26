@@ -134,6 +134,7 @@ test('advertises the next slot, admits only fans, and enforces unique simultaneo
   const accepted = predictionResponseSchema.parse(
     predictions.find(({ status }) => status === 201)?.body,
   ).prediction;
+  expect(accepted.window).toEqual(available.windows[0]);
   expect(
     await database.prediction.count({ where: { windowId: accepted.window.id, userId: viewer.id } }),
   ).toBe(1);
@@ -152,7 +153,7 @@ test('serializes a submission racing the first wide and keeps the next over open
   const [racer, other] = await Promise.all([fan('Racer'), fan('Other')]);
   const opening = (await match.windows()).windows[0]!;
   const [response, ball] = await Promise.all([
-    post(match.endpoint, racer, '6-10', 1, 1, opening.id),
+    post(match.endpoint, racer, '6-10', 1, 1),
     match.ball(() => ({ ...dot, kind: 'wide' })),
   ]);
   expect([201, 409]).toContain(response.status);
@@ -164,6 +165,9 @@ test('serializes a submission racing the first wide and keeps the next over open
     Number(response.status === 201),
   );
   await post(match.endpoint, other, '11+', 1, 1, opening.id)
+    .expect(409)
+    .expect(({ body }) => expect(body.error.code).toBe('PREDICTION_LOCKED'));
+  await post(match.endpoint, other, '11+', 1, 1)
     .expect(409)
     .expect(({ body }) => expect(body.error.code).toBe('PREDICTION_LOCKED'));
   const next = (await match.windows()).windows.find(
@@ -189,11 +193,17 @@ test('settles concurrent jobs once, includes extras, and ranks tied fans determi
   for (const [index, bucket] of ['11+', '6-10', '0-5'].entries())
     await post(match.endpoint, players[index]!, bucket, 1, 2).expect(201);
   for (let i = 0; i < 6; i++) await match.ball(() => ({ ...dot, runningRuns: i === 5 ? 0 : 1 }));
+  await post(match.endpoint, players[0]!, '0-5', 1, 1)
+    .expect(409)
+    .expect(({ body }) => expect(body.error.code).toBe('PREDICTION_LOCKED'));
   const attempts = await Promise.all(
     Array.from({ length: 5 }, () => settleNextPredictionWindow(database, first.id)),
   );
   expect(attempts.filter(Boolean)).toHaveLength(1);
   expect(await settleNextPredictionWindow(database, first.id)).toBeNull();
+  await post(match.endpoint, players[0]!, '0-5', 1, 1)
+    .expect(409)
+    .expect(({ body }) => expect(body.error.code).toBe('PREDICTION_LOCKED'));
   const standings = (await match.leaderboard()).leaderboard;
   expect(Object.fromEntries(standings.map(({ name, points }) => [name, points]))).toEqual({
     Low: 3,
@@ -235,7 +245,7 @@ test('settles concurrent jobs once, includes extras, and ranks tied fans determi
 
 test('voids an incomplete chase and unplayed overs and keeps previous picks separate at rollover', async () => {
   const match = await fixture();
-  const viewer = await fan('Cycle fan');
+  const [viewer, evaluator] = await Promise.all([fan('Cycle fan'), fan('Evaluator fan')]);
   const [first, chase, preview] = (await match.windows()).windows;
   await post(match.endpoint, viewer, '0-5', 1, 1, first!.id).expect(201);
   await post(match.endpoint, viewer, '0-5', 2, 1, chase!.id).expect(201);
@@ -266,17 +276,40 @@ test('voids an incomplete chase and unplayed overs and keeps previous picks sepa
     await database.predictionWindow.findUniqueOrThrow({ where: { id: chase!.id } }),
   ).toMatchObject({ status: 'void', runs: 1 });
   expect((await match.leaderboard()).leaderboard[0]?.settledPredictions).toBe(1);
+
+  const opener = await post(match.endpoint, evaluator, '6-10', 1, 1).expect(201);
+  expect(predictionResponseSchema.parse(opener.body).prediction.window).toEqual(preview);
   const rollover = await match.ball();
   expect(rollover.cycleId).not.toBe(finish.cycleId);
+  expect(rollover.seq).toBe(finish.seq + 1);
   expect(await match.leaderboard()).toEqual({ cycle: 2, leaderboard: [] });
   await post(match.endpoint, viewer, '0-5', 1, 1, first!.id)
     .expect(409)
     .expect(({ body }) => expect(body.error.code).toBe('STALE_PREDICTION_WINDOW'));
-  await post(match.endpoint, viewer, '0-5', 1, 2).expect(428);
+  await post(match.endpoint, evaluator, '6-10', 1, 1)
+    .expect(409)
+    .expect(({ body }) => expect(body.error.code).toBe('PREDICTION_LOCKED'));
   const open = (await match.windows()).windows.find(
     ({ innings, over, cycle }) => cycle === 2 && innings === 1 && over === 2,
+  )!;
+  const results = await Promise.all([
+    post(match.endpoint, evaluator, '0-5', 1, 2),
+    post(match.endpoint, evaluator, '11+', 1, 2),
+  ]);
+  expect(results.map(({ status }) => status).sort()).toEqual([201, 409]);
+  expect(results.find(({ status }) => status === 409)?.body.error.code).toBe(
+    'DUPLICATE_PREDICTION',
   );
-  await post(match.endpoint, viewer, '6-10', 1, 2, open!.id).expect(201);
+  const accepted = predictionResponseSchema.parse(
+    results.find(({ status }) => status === 201)?.body,
+  );
+  expect(accepted.prediction.window).toEqual(open);
+  const rows = await database.prediction.findMany({
+    where: { userId: evaluator.id, window: { matchId: match.id, innings: 1, over: 2 } },
+    select: { windowId: true },
+  });
+  expect(rows).toEqual([{ windowId: open.id }]);
+  await post(match.endpoint, viewer, '6-10', 1, 2, open.id).expect(201);
 });
 
 test('pushes settlement and leaderboard revision to subscribers on two API processes', async () => {

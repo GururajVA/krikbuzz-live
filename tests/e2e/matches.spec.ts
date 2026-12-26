@@ -64,9 +64,24 @@ test('a mobile fan submits a prediction and sees their live leaderboard result',
   await expect(page.getByRole('heading', { name: 'Your account' })).toBeVisible();
   await page.getByRole('link', { name: 'Krikbuzz Live' }).click();
   const predictions = page.getByRole('region', { name: 'Over predictions' });
-  await expect(predictions.getByLabel('Eligible over')).toBeVisible();
+  const eligibleOver = predictions.getByLabel('Eligible over');
+  await expect(eligibleOver).toBeVisible();
+  const windowId = await eligibleOver.inputValue();
   await predictions.getByRole('radio', { name: '6-10' }).check();
-  await predictions.getByRole('button', { name: 'Predict', exact: true }).click();
+  const [submission] = await Promise.all([
+    page.waitForRequest(
+      (request) =>
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/api/matches/demo/predictions',
+    ),
+    predictions.getByRole('button', { name: 'Predict', exact: true }).click(),
+  ]);
+  expect(await submission.headerValue('if-match')).toBe(`"${windowId}"`);
+  expect(submission.postDataJSON()).toEqual({
+    innings: expect.any(Number),
+    over: expect.any(Number),
+    bucket: '6-10',
+  });
   await expect(predictions.getByText('Prediction accepted.')).toBeVisible();
 
   const stop = [startMatchProcess('relay'), startMatchProcess('simulator')];

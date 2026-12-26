@@ -27,3 +27,7 @@ The review covered the Express API, Next.js bridges, native WebSocket gateway, d
 | Secrets and logging | Gitleaks found no leaks in local Git history or final browser assets. Ignore rules were confirmed for local environment files, logs and database volumes. Shared example values for the Compose database are development-only. HTTP logs use request IDs, route patterns and status, while provider logs record sanitized reasons. Review deployment environment injection and hosted logs independently. |
 
 Current blockers and release checks are listed in [Known limitations](KNOWN_LIMITATIONS.md). The security audit is a point-in-time assessment of this workspace.
+
+## Prompt 13D follow-up
+
+The production and full-workspace `pnpm audit` runs both reported zero advisories. Redacted Gitleaks scans found zero findings in the 19-commit baseline history and the newly built Next.js static assets. Git ignore checks matched root and nested OpenSSH private-key filenames, including FIDO-backed and host keys. The example `.pub` filename remained available to track. Docker excludes the same private-key filenames from build contexts. Hosted credentials, logs and ingress remain separate release checks.

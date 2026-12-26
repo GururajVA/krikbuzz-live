@@ -2,7 +2,14 @@
 
 ## Status
 
-The health, authentication, match operations, public WebSocket, prediction, leaderboard, fan chat and grounded intelligence operations below are implemented. Remaining contract details are pending. See the [original brief](REQUIREMENTS.md#original-problem-statement).
+The evaluator can use the following required operations with the request and response shapes in this document.
+
+- `GET /api/health`, `POST /api/auth/signup` and `POST /api/auth/login`
+- `GET /api/matches`, `GET /api/matches/:id/balls?since=<seq>` and `POST /api/matches/:id/simulate`
+- `POST /api/matches/:id/predictions`, `GET /api/matches/:id/leaderboard`, `POST /api/matches/:id/chat` and `POST /api/matches/:id/ask`
+- `/ws?matchId=<id>&since=<seq>` and its ordered JSON ball messages
+
+The other routes, optional headers and auxiliary frames support the application. The external evaluator's fixtures and any additional canonical examples remain unavailable. [Original brief and scope](REQUIREMENTS.md).
 
 ## Foundation health operations
 
@@ -48,19 +55,19 @@ Connect to `/ws?matchId=<id>&since=<seq>`. Both query values are required once. 
 
 Public score viewing needs no token. Browser `Origin` values must appear in `CORS_ORIGINS`. Native clients can omit `Origin`. Invalid query values receive HTTP 400, unknown matches HTTP 404 and disallowed origins HTTP 403 before upgrade. Following upgrade, a cursor ahead of the committed head or an application message from the client closes with 1008. A restart can close with 1012 and a slow or capacity-limited connection with 1013. On failure reconnect with the most recent applied sequence. Protected HTTP actions continue to require their authorized credentials.
 
-Redis notifications wake the gateway. PostgreSQL determines which committed records belong in each replay and live sequence. Reconnecting to a different API replica uses the same durable cursor. [Replay design](REALTIME.md).
+G1 uses Redis notifications to wake the gateways across replicas. PostgreSQL determines which committed records belong in each replay and live sequence. Reconnecting to a different API replica uses the same durable cursor. [Replay design](REALTIME.md).
 
 ## M4 predictions and leaderboard
 
 | Operation | Request and response |
 | --- | --- |
 | `POST /api/matches/:id/predictions` | Fan Bearer token and exact JSON `{"innings":1,"over":5,"bucket":"6-10"}`. Innings is 1 or 2, over is 1–20, and bucket is `0-5`, `6-10` or `11+`. HTTP 201 returns `{prediction:{id,window,bucket,points:null}}`. |
-| `GET /api/matches/:id/predictions` | HTTP 200 `{cycle,windows:[...],picks:[...]}`. A window has `id`, `cycle`, `innings`, `over` and `status`. Lists open windows including eligible first-over previews. A supplied valid Bearer token adds the caller's ten latest choices and their outcomes. Guest reads return `picks:[]`. |
+| `GET /api/matches/:id/predictions` | HTTP 200 `{cycle,windows:[...],picks:[...]}`. A window has `id`, `cycle`, `innings`, `over` and `status`. Lists open windows including eligible first-over previews. A valid Bearer token adds up to ten of the caller's most recently accepted picks for this match, starting with the previous fixture and including any accepted next-fixture preview. Guest reads return `picks:[]`. |
 | `GET /api/matches/:id/leaderboard` | Public HTTP 200 `{cycle,leaderboard:[...]}` for the current fixture. Entries have `userId`, `name`, `points`, `rank`, `correctPredictions`, `settledPredictions`, and `accuracy` as a percentage. |
 
-Bind a submission to the `id` returned by `GET /predictions` with `If-Match: "<window-id>"`. The numeric body is unchanged. A bare body targets the current fixture where its coordinates have no previously advertised window. Repeated coordinates require `If-Match` and return HTTP 428 `PREDICTION_WINDOW_REQUIRED` without it. A future opener preview also requires its explicit ID.
+The three-field body is sufficient for an eligible over, including when its coordinates repeat after rollover. The server resolves the window in the current fixture. After the current fixture finishes, `(innings: 1, over: 1)` resolves to the upcoming opener until its first attempted delivery. The web app can send optional `If-Match: "<window-id>"` using the ID from `GET /predictions`. This binds a selection to a specific advertised window, including an early opener preview. Numeric coordinates alone carry no fixture identity, so an old body-only request with matching coordinates is subject to the eligibility and duplicate rules of the resolved window.
 
-Validation returns 400, a missing or invalid token returns 401, and an admin role attempting to submit returns 403. Unknown matches return 404. An open-window repeat returns 409 `DUPLICATE_PREDICTION`. A started over returns 409 `PREDICTION_LOCKED`. An unavailable over returns 409 `PREDICTION_NOT_OPEN`. A cancelled window, a mismatched window ID or a window from an earlier fixture returns 409 `STALE_PREDICTION_WINDOW`. [Wire schemas](../packages/shared/src/predictions.ts), [scoring and tie rules](CRICKET_RULES.md#over-predictions-and-ranking).
+Validation returns 400, a missing or invalid token returns 401, and an admin role attempting to submit returns 403. Unknown matches return 404. An open-window repeat returns 409 `DUPLICATE_PREDICTION`. Started and completed overs reject submissions, with `PREDICTION_LOCKED` for a resolved locked, ready or settled window. An unavailable over returns 409 `PREDICTION_NOT_OPEN`. A cancelled window, mismatched window ID or explicit window from an earlier fixture returns 409 `STALE_PREDICTION_WINDOW`. [Wire schemas](../packages/shared/src/predictions.ts) · [Scoring and tie rules](CRICKET_RULES.md#over-predictions-and-ranking).
 
 `/ws` interleaves independent prediction messages without changing ball `seq`. `prediction_settlement` carries `{type,matchId,revision,cycle,innings,over,status,runs,actualBucket}` for scored or cancelled picks. A scored window also emits `leaderboard_update` with `{type,matchId,revision,cycle}`. Both share the same auxiliary revision and expose aggregate facts only. Consumers refresh the public leaderboard and any authenticated personal picks. On join, the gateway can send the latest auxiliary revision. The `since` cursor remains exclusively for balls.
 
@@ -80,6 +87,8 @@ Invalid input returns 400, missing or invalid tokens return 401 and unknown room
 The existing match socket also sends `{"type":"chat","matchId":"demo","seq":1,"authorName":"Fan","text":"Great shot","createdAt":"2026-12-25T12:00:00.000Z"}`. Without a chat cursor the socket streams new approved messages from the committed chat head at admission. Append `&chatSince=<last-applied-chat-seq>` to recover older missed chat messages in ascending order. Use `0` to request full chat replay. `since` continues to refer to balls. Clients can combine HTTP history and live chat by message sequence. [Shared chat schemas](../packages/shared/src/chat.ts).
 
 ## M6 and G2 match intelligence
+
+M6 covers ball commentary and grounded Ask the Match. G2 covers asynchronous innings summaries with three factual highlights.
 
 | Operation | Request and response |
 | --- | --- |
@@ -115,16 +124,16 @@ This inventory identifies details that may follow from the source specification.
 | Predictions | M4 eligible windows, fan-only submissions and settlement | Additional historical views or tournament policy where prescribed |
 | Leaderboards | M4 current fixture rankings and WebSocket updates | Other scopes or pagination where prescribed |
 | Fan chat | M5 submission, moderation, history and live events | Any official extensions to chat policy or presentation |
-| AI commentary and summaries | M6 per-delivery commentary and three grounded highlights per completed innings | Any official language and formatting extensions |
-| Grounded Q&A | G2 Ask the Match with deterministic fact rendering | Any official extensions to supported intents or evidence formats |
-| Push, offline and voice | Device preferences, wicket triggers, cached public scores and voice through the existing Ask endpoint | Any organizer-prescribed variations to the implemented contract |
+| AI commentary and grounded Q&A | M6 per-delivery commentary and Ask the Match with deterministic fact rendering | Any official extensions to language, supported intents or evidence formats |
+| Innings summaries | G2 three grounded highlights per completed innings | Any official formatting extensions |
+| Bonuses A–C | Wicket Web Push, installable PWA with offline scorecards, and voice Ask through the existing endpoint | Any organizer-prescribed variations to the implemented contract |
 
 ## Confirmed behavior and internal adapters
 
 - The public demo match identifier is exactly `demo`. Resolve it to one stable match aggregate before reading current or archived cycle data. Internal innings and prediction window identifiers are unique across cycles.
-- Every connected client in the 50-client evaluation must receive each committed ball within 1 second. Resume replays every missed ball in durable ascending order. Internally the public match stream uses an exact integer sequence that survives rollover. Keep precision through the transport mapper and adapt the external cursor spelling and encoding once supplied. See [Real-time design](REALTIME.md).
+- Every connected client in the 50-client evaluation must receive each committed ball within 1 second. Resume uses `since` to replay every missed ball in durable ascending order. The stream keeps the same sequence across fixture rollover and represents each `seq` as an exact JSON integer. [Real-time design](REALTIME.md).
 - Parse and validate wire input in the HTTP or WebSocket adapter. Resolve an authorized principal, validate request and resource scope, invoke a typed use case, and map the resulting read projection or committed decision to the prescribed wire response. [HTTP request lifecycle](ARCHITECTURE.md#http-request-lifecycle).
-- Prediction submissions use the same window lock as the first delivery and bind repeated numeric coordinates to an immutable window ID.
+- Prediction submissions resolve an immutable window and use the same row lock as its first attempted delivery. The optional explicit ID preserves the caller's fixture choice across rollover.
 - Paths, error mappings and WebSocket fields outside the confirmed operations remain source-dependent. Keep internal outcomes, DB keys, Redis channels and proposed client component names independent of the evaluator interface.
 
 ## Transcription checklist

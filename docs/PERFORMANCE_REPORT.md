@@ -87,3 +87,16 @@ The same-host release verifier measured all frames arriving through the two loca
 | 50 | 120 | 6,000 | 85.4 ms | 133.6 ms | 162.6 ms | 318.7 ms |
 
 Missed, duplicate, out-of-order, invalid, disconnected and late counts were all zero. The post-load replay check passed. The independent healthy PostgreSQL interval contained sequences 218 through 353 over 4.51 minutes, with a maximum adjacent gap of 2,023 ms. Local monitoring measured 12 open database connections and approximately 1.53 MB of Redis used memory at sequence 297. The measured topology used local TLS and unconfigured AI; hosted latency, vendor demand and long-run disk growth remain pending. [Operations and release gates](OPERATIONS.md#acceptance-and-evidence).
+
+## Prompt 13D WebSocket regression
+
+The local harness used two gateways, PostgreSQL and Redis in the isolated test project, and the production delivery transaction at its normal two-second cadence. The one-second check uses the conservative timestamp taken just before the transaction callback returns. It also records receipt since acknowledgement and runs a separate cross-gateway replay check.
+
+| Run | Clients × balls | Receipts | p50 | p95 | p99 | Maximum | Late pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Initial | 50 × 120 | 6,000 | 48.0 ms | 106.3 ms | 489.1 ms | 1,232.5 ms | 50 |
+| Same-threshold rerun | 50 × 120 | 6,000 | 45.0 ms | 72.3 ms | 76.7 ms | 88.6 ms | 0 |
+
+The first run failed the conservative threshold. All 120 outbox entries were acknowledged, with zero misses, duplicates or reordering. Cross-gateway replay passed in 84.4 ms. The maximum transaction duration was 1,117.6 ms and the maximum receipt latency from commit acknowledgement was 208.2 ms. The two timestamps bracket actual commit-to-receipt time.
+
+The unchanged rerun passed every pair under one second. All 120 outbox rows were acknowledged, and all miss, duplicate, late, invalid, out-of-order and disconnect counts were zero. Cross-gateway replay passed in 66.1 ms. The maximum transaction duration was 59.8 ms. Both runs used local infrastructure. Their difference is retained as evidence of timing variability under the tested setup.

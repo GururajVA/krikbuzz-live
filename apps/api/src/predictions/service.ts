@@ -42,28 +42,15 @@ export function submitPrediction(
 ) {
   return database.$transaction(async (tx) => {
     const match = await findMatch(tx, publicId);
-    if (
-      !windowId &&
-      (await tx.predictionWindow.count({
-        where: {
-          matchId: match.id,
-          cycle: { lt: match.cycle },
-          innings: input.innings,
-          over: input.over,
-        },
-        take: 1,
-      }))
-    ) {
-      throw new ApiError(
-        428,
-        'PREDICTION_WINDOW_REQUIRED',
-        'Refresh the eligible overs and include the prediction window ID.',
-      );
-    }
-
+    // Rollover commits the first delivery and locks the new opener together.
+    // Once the current fixture ends, body-only callers can pick that opener before it locks.
     const identity = windowId
       ? Prisma.sql`id = ${windowId}::uuid`
-      : Prisma.sql`cycle = ${match.cycle}`;
+      : Prisma.sql`cycle = ${match.cycle}::bigint + CASE
+          WHEN ${input.innings === 1 && input.over === 1} AND EXISTS (
+            SELECT 1 FROM match_cycles
+            WHERE match_id = ${match.id}::uuid AND ordinal = ${match.cycle} AND ended_at IS NOT NULL
+          ) THEN 1 ELSE 0 END`;
     const [window] = await tx.$queryRaw<
       Pick<PredictionWindow, 'id' | 'cycle' | 'innings' | 'over' | 'status'>[]
     >`

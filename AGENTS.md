@@ -25,7 +25,7 @@ Krikbuzz Live is a mobile-first, simulated cricket match centre. Follow the user
 | [Test matrix](docs/TEST_MATRIX.md) | Requirement coverage and verification evidence |
 | [Developer guide](docs/DEVELOPER_GUIDE.md) | Implementation walkthrough, source references, debugging and interview preparation |
 
-The original problem statement, official submission addendum, and supplied contract and rubric govern the project together. Preserve prior requirements and implementation as new material arrives. Record decisions as provisional where the source is silent. Keep missing endpoints, payloads, scoring rules and point allocations open until the authoritative material settles them. Follow the mandated stack.
+The original problem statement, official submission addendum, and supplied contract and rubric govern the project together. Preserve prior requirements and implementation as new material arrives. Record decisions as provisional where the source is silent. Keep missing endpoints, payloads, scoring rules and point allocations open until the authoritative material settles them. Document the stack the project uses.
 
 ## Implementation rules
 

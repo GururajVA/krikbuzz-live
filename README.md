@@ -11,7 +11,7 @@ Krikbuzz Live is a mobile-first cricket match centre for continuous simulated T2
 
 ## Stack and architecture
 
-Next.js, TypeScript, Tailwind CSS, Zustand and TanStack Query power the match centre. Express, `ws`, Zod and JWT with bcrypt handle the server boundary. PostgreSQL and Prisma store cricket and fan activity. Redis and BullMQ coordinate notifications and background work. Gemini or Groq supplies configured AI. Vitest, Supertest and Playwright run through GitHub Actions. Docker Compose starts the local topology and the production services. [Architecture and version baseline](docs/ARCHITECTURE.md).
+Next.js, React, TypeScript, Tailwind CSS and custom CSS power the match centre. Zustand holds live state and TanStack Query manages HTTP data. Express, `ws`, Zod and JWT with bcrypt handle the server boundary. PostgreSQL and Prisma store match data and coordinate background work through row locks and leases. Redis provides cross-replica notices and rate limits. BullMQ runs the foundation queue health probe. Gemini or Groq supplies configured AI. The repository includes Vitest, Supertest, Playwright, GitHub Actions and Docker Compose. [Architecture and version baseline](docs/ARCHITECTURE.md).
 
 ```mermaid
 flowchart LR
@@ -29,7 +29,7 @@ flowchart LR
 
 ## Project status
 
-The demo fixture runs continuous T20 matches between two fictional teams with 22 roster players. Anyone can view the score and replay missed balls. Fans can predict runs, follow the standings and post in chat when a moderation provider is configured. [Project progress](docs/PROGRESS.md).
+The demo fixture runs continuous T20 matches between two fictional teams with 22 roster players. Anyone can view the score and replay missed balls. Fans can predict runs, follow the standings and post in chat when a moderation provider is configured. The verification reports cover local services and production-topology rehearsals. The public app URL, credentialed AI acceptance and hosted load and uptime verification are pending. [Project progress](docs/PROGRESS.md) · [Test report](docs/TEST_REPORT.md).
 
 ![Desktop match centre with the live score and ball commentary](docs/images/match-desktop.jpg)
 
@@ -38,7 +38,7 @@ The demo fixture runs continuous T20 matches between two fictional teams with 22
 | Directory | Purpose |
 | --- | --- |
 | `apps/web` | Next.js match centre, live scoreboard, account pages and same-origin API bridges |
-| `apps/api` | Express and WebSocket API, authentication, T20 scorer, simulator, outbox relay, Prisma and BullMQ worker |
+| `apps/api` | Express and WebSocket API, authentication, T20 scorer, simulator, outbox and settlement relay, AI and push worker, and BullMQ health probe |
 | `packages/` | Shared contracts and TypeScript configuration |
 | `infrastructure/` | Docker images, development and production Compose, Caddy, and backup tooling |
 | `tests/` | HTTP, integration and browser verification |
@@ -107,6 +107,8 @@ Use `wss://` with your deployed hostname and replace `0` with the last applied `
 
 Log in as a fan, choose an eligible over, and predict `0-5`, `6-10` or `11+` runs. The first attempt locks the over, including a wide or no-ball. Completed overs award 10 points for an exact pick and 3 for an adjacent pick. Incomplete and unplayed overs cancel, and standings cover the current match cycle. The browser updates the leaderboard after each settlement over the existing WebSocket. [Prediction API](docs/API_CONTRACT.md#m4-predictions-and-leaderboard), [scoring rules](docs/CRICKET_RULES.md#over-predictions-and-ranking).
 
+API clients can submit `POST /api/matches/:id/predictions` with a fan Bearer token and the JSON body `{"innings":1,"over":5,"bucket":"6-10"}`. The server resolves the eligible window from the current fixture, including after rollover. The upcoming fixture's opening over is available by body alone once the current fixture ends and before the next delivery. Numeric coordinates repeat across fixtures. The web app supplies the optional `If-Match` window ID to protect a selection made for a specific fixture. The Account view shows up to ten recent picks per match starting with the previous fixture, including any accepted next-fixture preview. [Prediction API](docs/API_CONTRACT.md#m4-predictions-and-leaderboard).
+
 ## Verification and runtime configuration
 
 ### Fan chat setup
@@ -133,7 +135,7 @@ With isolated PostgreSQL and Redis configured through the same test environment 
 pnpm load:ws --clients 50 --balls 120 --max-latency-ms 1000
 ```
 
-GitHub Actions runs the application tests and a separate production image rehearsal with isolated PostgreSQL and Redis, local HTTPS and WSS, and an unvisited simulator. [CI workflow](.github/workflows/ci.yml).
+The local GitHub Actions workflow defines application tests and a production image rehearsal with isolated PostgreSQL and Redis, local HTTPS and WSS, and an unvisited simulator. The hosted run for the current implementation is pending publication. [CI workflow](.github/workflows/ci.yml).
 
 ## Cricket intelligence
 

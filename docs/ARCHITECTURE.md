@@ -18,7 +18,7 @@ tests/           Cross-service integration, Playwright, load harness and fixture
 
 The foundation implements workspace manifests, tooling, the API and web shell, a Redis-backed worker, and normalized fixture and roster persistence. The directory layout defines remaining module ownership. Place pure reducer unit tests beside their code. Keep database race fixtures and system flows in `tests/`. Give each service its own configuration loader and environment schema. Shared configuration carries tooling defaults. Server credentials and provider code belong exclusively on the server.
 
-Dependencies flow from applications into `shared` and `config`. Within `apps/api`, HTTP and WebSocket adapters call use cases, which call domain policies and explicit repository or publisher ports. PostgreSQL, Redis, BullMQ and AI implementations satisfy those ports. Domain types import no Express, Prisma, ws or provider clients. Keep router, probability generator, replay and queue internals out of the browser bundle. A single composition root per process initializes pools, adapters, signal handling and telemetry.
+Dependencies flow from applications into `shared` and `config`. Within `apps/api`, HTTP and WebSocket adapters call feature modules backed by Prisma, PostgreSQL, Redis or server-side AI adapters. Router, simulator, replay and worker internals stay outside the browser bundle. Each process initializes its own connections, adapters, signal handling and telemetry.
 
 ## Backend modules
 
@@ -28,11 +28,11 @@ Dependencies flow from applications into `shared` and `config`. Within `apps/api
 | Matches | Stable public match lookup, cycle lifecycle metadata, roster and read snapshots | Resolves `demo` to a stable match aggregate and looks up a specific or current cycle. Reads authoritative projections at a consistent sequence. |
 | Scoring | Validated outcomes, innings state and scorecard reducer | The shared package defines wire schemas and overs and rate formatting. The API hosts the pure scorer and persists projections through the simulator's transaction. |
 | Simulation | Due-fixture selection, seeded generation, delivery commit, rollover and startup recovery | Owns the score-stream write transaction. Calls scoring, the over boundary transition and outbox ports. Independent of request traffic. |
-| Predictions and leaderboard | Eligibility, authenticated submissions, first-attempt locking, settlement and standings | Accepts under a shared prediction-window lock and closes the window in the simulator transaction. The worker calculates points from the committed over total and publishes a separate revision. |
+| Predictions and leaderboard | Eligibility, authenticated submissions, first-attempt locking, settlement and standings | Accepts under a shared prediction-window lock and closes the window in the simulator transaction. The relay settles from the committed over total and publishes a separate revision. |
 | WebSockets | Upgrade policy, subscription router, bounded history handoff and outbound buffers | Reads PostgreSQL history through the match and replay ports. Uses Redis fan-out as a latency path. Client commands pass the same auth, validation and write use cases as HTTP where the contract permits. |
 | Chat | Redis posting limit, in-request moderation, approved history and room publication | Shares the auth principal and gateway. The stable match room orders approved messages independently of scoring. |
 | AI | Provider adapter, moderation decisions, commentary, summaries and grounded Q&A | Reads versioned evidence via an allowlisted fact service. Stores bounded durable job status and validated outputs. No provider I/O on the score path. |
-| Jobs and notifications | Outbox leasing, Redis publish, BullMQ dispatch and reconciliation, push sending | Owns delivery attempts and retry controls. Destination-specific workers own their durable domain effects. Push subscriptions are owner-scoped. |
+| Jobs and notifications | PostgreSQL claims, outbox leasing, Redis notices, push sending and the foundation queue probe | Owns retry controls. PostgreSQL stores delivery attempts and fences domain work with leases. BullMQ handles the independent queue health probe. Push subscriptions are owner-scoped. |
 | Platform | Environment parse, pools, error mapping, readiness, trace IDs, metrics and shutdown | No business rules. Migration credentials are separate from ordinary process credentials. |
 
 The API binary serves HTTP and owns its native `ws` gateway. Standalone simulator and relay processes use separate database pools. Gateway replicas share PostgreSQL and the Redis channel prefix. Settlement, AI and push are planned as separate asynchronous work. Hosting can scale gateway and worker roles independently, starting with colocated HTTP and WebSockets.
@@ -87,11 +87,11 @@ The [root architecture](../ARCHITECTURE.md) covers system boundaries and the una
 
 | Component | Responsibility |
 | --- | --- |
-| Next.js web | Mobile-first match centre and authentication with planned engagement flows. TanStack Query fetches the initial scoreboard. The live socket coordinator updates the score, replay position and connection state in Zustand. |
+| Next.js web | Mobile-first match centre, authentication and engagement flows. TanStack Query fetches the initial scoreboard. The live socket coordinator updates the score, replay position and connection state in Zustand. |
 | Express API and ws gateway | HTTP contract, authenticated actions, match and scorecard reads, native WebSocket subscriptions, bounded replay and live fan-out. API replicas share PostgreSQL and subscribe to relevant Redis channels. |
 | Simulation and background workers | Simulate scheduled deliveries, relay committed changes, settle predictions, and process AI or notification jobs. Use separately bounded execution for simulation, relay and provider work so endpoint latency and model quotas cannot starve the match clock. |
 | PostgreSQL and Prisma | Authoritative fixtures, users, append-only match events, transactional scorecard projections, prediction windows and settlements, leaderboard data, approved chat and durable work. |
-| Redis and BullMQ | Fast cross-replica notification and background job delivery. Workers and gateways reconstruct state and pending work from PostgreSQL after a disruption. |
+| Redis and BullMQ | Redis provides fast cross-replica notification and shared admission controls. BullMQ carries `foundation` health-probe jobs. PostgreSQL holds the durable jobs and event history used to recover from interruptions. |
 
 Use the separately runnable entry points above with the root workspace structure. Compose is the reproducible integration topology. The [capacity plan](CAPACITY.md) sets initial measurements and scaling decisions.
 
@@ -141,9 +141,9 @@ sequenceDiagram
 
 ## Prediction and leaderboard integrity
 
-The server binds the request to an immutable window in a specific cycle. Submissions use a shared lock on the window. The simulator closes the same row during the first attempt, including a wide or no-ball. Uniqueness enforces one selection per fan and window. The server advertises the upcoming over during its predecessor and prepares opening-over previews before innings and cycle transitions.
+The server resolves `{innings,over,bucket}` against the current fixture or its upcoming opener once the fixture ends. Optional `If-Match` selects an advertised immutable window, including a future preview. Submissions lock that row with `FOR SHARE` and recheck cycle scope and eligibility. The simulator closes the same row during the first attempt, including a wide or no-ball. Uniqueness enforces one selection per fan and window. The server advertises the upcoming over during its predecessor and prepares opener previews before innings and cycle transitions.
 
-Settle from committed team totals and use the prediction ID as the unique settlement key. Cancel incomplete and unplayed overs. The worker commits points, finality and the auxiliary revision atomically. Gateways publish from that revision and the leaderboard query aggregates durable settlements in the current cycle. [Prediction rules](CRICKET_RULES.md#over-predictions-and-ranking).
+The relay claims ready windows with `FOR UPDATE SKIP LOCKED`, settles from committed team totals using the prediction ID as the unique settlement key and cancels incomplete or unplayed overs. It commits points, finality and the auxiliary revision atomically. Gateways publish from that revision and the leaderboard query aggregates durable settlements in the current cycle. [Prediction rules](CRICKET_RULES.md#over-predictions-and-ranking).
 
 ## AI and user-facing failure paths
 
@@ -165,16 +165,16 @@ Plan health and readiness checks, structured logs with correlation IDs and crede
 
 See [Security and threat model](SECURITY.md) for trust boundaries, access controls and defensive verification. See [Capacity and deployment](CAPACITY.md) for the production topology, load analysis and evaluation-period operations.
 
-## Proposed version baseline
+## Version baseline
 
 The foundation is locked with pnpm 10.14.0. Key resolved versions are TypeScript 5.9.3, Next.js 16.5.3, React 19.3.1, Tailwind CSS 4.3.5, Express 5.3.0, Prisma 7.10.1, ioredis 5.11.1, Zod 4.6.7, Pino 10.4.0, Vitest 4.1.12 and Playwright 1.66.1. Compose uses PostgreSQL 17.12 and Redis 8.12.2. Consult `pnpm-lock.yaml` for the full dependency graph.
 
-The following baseline continues to guide later modules. Libraries unused in the foundation enter with their features.
+The following table describes the implemented stack. The challenge accepts any technology stack.
 
 | Area | Selected baseline | Compatibility anchors |
 | --- | --- | --- |
 | Runtime, workspace, language | Node.js 24 LTS, pnpm 10.x, TypeScript 5.9.x in strict mode | [Node release lines](https://nodejs.org/en/about/previous-releases), [pnpm compatibility](https://pnpm.io/installation#compatibility), [Prisma 7 upgrade guide](https://www.prisma.io/docs/guides/upgrade-prisma-orm/v7), [Zod requirements](https://zod.dev/#requirements) |
-| Web and design system | Next.js 16.x App Router, React/React DOM 19.x, Tailwind CSS 4.x with its matching PostCSS plugin, shadcn/ui components generated with CLI 4.x, Motion 12.x | [Next.js 16 release](https://nextjs.org/blog/next-16), [Tailwind with Next.js](https://tailwindcss.com/docs/installation/framework-guides/nextjs), [shadcn/ui Tailwind v4 integration](https://ui.shadcn.com/docs/tailwind-v4), [shadcn CLI 4](https://ui.shadcn.com/docs/changelog/2026-03-cli-v4), [Motion React compatibility](https://motion.dev/docs/react-installation) |
+| Web and design system | Next.js 16.x App Router, React/React DOM 19.x, Tailwind CSS 4.x with its PostCSS plugin, custom components and CSS transitions with reduced-motion styles | [Web package manifest](../apps/web/package.json) · [Frontend styles](../apps/web/app/globals.css) |
 | Web state | Zustand 5.x, TanStack Query 5.x | [Zustand v5 migration](https://zustand.docs.pmnd.rs/reference/migrations/migrating-to-v5), [TanStack Query v5 requirements](https://tanstack.com/query/latest/docs/framework/react/guides/migrating-to-v5) |
 | API, real-time and auth | Express 5.x, ws 8.x, Zod 4.x, jsonwebtoken 9.x, bcrypt 6.x | [Express 5 guide](https://expressjs.com/en/guide/migrating-5.html), [ws](https://github.com/websockets/ws), [Zod 4](https://zod.dev/), [jsonwebtoken](https://github.com/auth0/node-jsonwebtoken), [bcrypt compatibility](https://github.com/kelektiv/node.bcrypt.js#version-compatibility) |
 | Storage and background work | PostgreSQL 17.x, Prisma 7.x client and CLI with matching PostgreSQL driver adapter and pg 8.x, Redis Open Source 8.12.x, BullMQ 6.x, ioredis 5.x | [PostgreSQL version policy](https://www.postgresql.org/support/versioning/), [Prisma 7 requirements](https://www.prisma.io/docs/orm/v7/reference/system-requirements), [Redis OSS releases](https://redis.io/docs/latest/operate/oss_and_stack/stack-with-enterprise/release-notes/redisce/), [BullMQ releases](https://github.com/taskforcesh/bullmq/releases), [BullMQ connections](https://docs.bullmq.io/guide/connections) |

@@ -12,6 +12,14 @@
 **/.secrets
 **/credentials.json
 **/credentials.local.json
+**/id_rsa
+**/id_dsa
+**/id_ecdsa
+**/id_ecdsa_sk
+**/id_ed25519
+**/id_ed25519_sk
+**/id_xmss
+**/ssh_host_*_key
 **/*.pem
 **/*.key
 **/*.p12
