@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { z } from 'zod';
 
 function hasProtocol(value: string, protocols: readonly string[]): boolean {
@@ -45,6 +46,27 @@ const optionalSetting = <T>(schema: z.ZodType<T>) =>
     schema.optional(),
   );
 
+const trustedProxies = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  )
+  .refine((entries) =>
+    entries.every((entry) => {
+      const [address, prefix, rest] = entry.split('/');
+      const family = isIP(address ?? '');
+      if (!family || rest !== undefined || address === '0.0.0.0' || address === '::') return false;
+      return (
+        prefix === undefined ||
+        (/^[1-9]\d*$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128))
+      );
+    }),
+  );
+
 const aiSettings = {
   AI_PROVIDER: optionalSetting(z.enum(['gemini', 'groq'])),
   GEMINI_MODEL: optionalSetting(z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/)),
@@ -76,11 +98,13 @@ const apiSchema = z
           .filter(Boolean),
       ),
     LOG_LEVEL: logLevel,
+    TRUSTED_PROXY_ADDRESSES: trustedProxies,
     ...aiSettings,
     AI_ASK_CONCURRENCY: positiveInteger(1, 32, 6),
     AI_ASK_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 30),
     CHAT_MODERATION_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
     CHAT_MODERATION_CONCURRENCY: positiveInteger(1, 64, 12),
+    CHAT_MODERATION_REQUESTS_PER_MINUTE: positiveInteger(1, 600, 60),
   })
   .superRefine((env, context) => {
     const production = env.NODE_ENV === 'production';

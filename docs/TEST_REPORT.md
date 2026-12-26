@@ -1,0 +1,48 @@
+# QA test report
+
+Independent local audit on December 26, 2026. The review started from `e080997` and used fresh PostgreSQL databases for API, browser and performance work plus local Redis. Tests use the public path on an actual API listener wherever the wire shape is under review. AI and browser speech fixtures are explicitly marked below. [Requirements](REQUIREMENTS.md) · [Evaluation matrix](TEST_MATRIX.md).
+
+## Public contract
+
+The [external client test](../apps/api/test/contract.integration.test.ts) uses native `fetch` and `ws`, manually specified JSON and explicit Bearer headers. It inspects exact public envelopes, method behavior, the status and complete JSON text of health, and the WebSocket text opcode. It verifies the request shapes against the supplied contract and cross-checks ball history and the WebSocket frame against the same stored delivery.
+
+| Operation | Verified wire behavior |
+| --- | --- |
+| `GET /api/health` | HTTP 200 and exact `{"status":"ok"}`. A PostgreSQL connection interruption leaves liveness up and readiness unavailable. |
+| `POST /api/auth/signup` and `/api/auth/login` | Signup accepts `{email,password,name}` and returns 201. Login accepts `{email,password}` and returns 200. Both return exactly `{token,user}` with public user fields. Email normalization, duplicate email, error equivalence, validation, hashing and token verification have integration coverage. |
+| `GET /api/matches` | Public `{matches:[...]}` includes `demo` and a separately seeded match. |
+| `GET /api/matches/:id/balls?since=<seq>` | Public `{balls:[...]}` uses an exclusive ascending sequence. A current cursor returns an empty array, and repeated `since` is rejected. Multi-page history tests compare replay with durable scorecards across cycle rollover. |
+| `POST /api/matches/:id/predictions` | The exact `{innings,over,bucket}` body succeeds for an eligible first-cycle over for a fan. The reply wraps the new prediction. Missing auth, admin, invalid bucket, duplicate, locked and stale-window cases are tested. Repeated match coordinates require explicit `If-Match` as documented. |
+| `GET /api/matches/:id/leaderboard` | Public `{cycle,leaderboard:[...]}`. Existing tests verify nonempty standings, ties, accuracy and live revisions on two replicas. |
+| `POST /api/matches/:id/chat` | Requires a signed-in user and `{text}`. The external process rejects invalid input and returns 503 when moderation is unconfigured. Controlled-provider integration verifies approved 201 `{message}`, rejected 422, six attempts across replicas and absence of rejected data in history or WebSockets. |
+| `POST /api/matches/:id/ask` | Guest `{question}` request returns HTTP 200 with exactly `{answer}`. Tests cover auth when supplied, prompt rejection, deterministic answers and snapshot-consistent stats. |
+| `POST /api/matches/:id/simulate` | Guests receive 401, fans 403 and authorized administrators can commit a due ball. The test compares the resulting ball with the WebSocket and history payloads. |
+| `/ws?matchId=<id>&since=<seq>` | Public JSON text frame uses `{type:"ball",seq,...}`. Replay, auxiliary state revisions, origin and cursor validation, heartbeat, and slow-reader policies have separate checks. |
+
+The actual evaluator suite was unavailable. The [API contract](API_CONTRACT.md) records the supplied wire contract and the remaining interpretation for prediction cycle identity.
+
+## Functional and fault verification
+
+| Requirement | Locally exercised evidence |
+| --- | --- |
+| R01–R02, T03 | Legal deliveries, extras, boundaries, strike, dismissal, over completion, innings completion, chase and run rates through the reducer. Real PostgreSQL tests verify rollback, simultaneous simulator/admin calls, the three-second healthy cadence, restart and monotonic sequence across cycles. Stored deliveries reconstruct the resulting score. |
+| R03–R04, T01–T02 | Replay while actively committing deliveries, isolated rooms, duplicate and out-of-order Redis notices and a final unpublished ball. One gateway restarts during a Redis connection cut. A separate PostgreSQL TCP interruption verifies 503 readiness, healthy liveness and replay `[2,3,4]` after reconnect. Browser network loss recovers from the visible cursor. The load harness records every client-ball pair. [Performance report](PERFORMANCE_REPORT.md). |
+| R05–R06 | Concurrent same-user submissions, an over-start race with a wide, six legal balls, all extras, incomplete-over cancellation, retries, tied ranks and fixtures cycling. Concurrent settlement inserts one result per prediction and fans receive leaderboard revisions through either replica. |
+| R07 | Duplicate chat requests, isolated room pagination and Redis admission, hostile prompt handling, invalid provider responses, request timeout and provider unavailable states. Browser checks render markup as plain text. |
+| R08–R10, T07 | Durable commentary and summary jobs, double claims and stale lease fences, timeout fallback and later upgrade, malformed output, fabricated statistics and unsupported questions. Scoring and WebSockets keep delivering while a model request is held. Controlled providers verify strict selection, and summaries contain three rendered facts. |
+| R11–R13 | Push preference and encrypted sender checks, synthetic notification dispatch to a real Chromium service worker, offline hard reload and exact cursor recovery, permission denial and editable transcript through Ask. Vendor delivery, native recognition and physical-device playback remain unverified. |
+| R14 and M7 journeys | Production-built mobile and desktop browser suites cover fixture discovery, account/authentication, admin action, predictions, standings, scorecards, chat, and Ask. Accessibility checks exercise semantic labels, keyboard operation, readable score freshness and preserved commentary position. Full manual assistive-technology coverage remains open. |
+| E02, E06 | Migrations and seeding succeeded from empty, isolated PostgreSQL databases. The BullMQ integration runs a real Redis-backed job. Duplicate processing is covered for chat requests, settlement, intelligence and push work identities. Hosted restart, backup restoration and persistent storage across deployment are release checks. |
+
+## Execution and open checks
+
+| Check | Executed result |
+| --- | --- |
+| Unit suite | 23 passed. New checks cover encoding error classification, proxy configuration and exhausted moderation budget. |
+| PostgreSQL and Redis integration | 35 passed. A separate contract, real-time and simulation rerun passed all 10 cases after buffering changes. The prediction and contract rerun passed all six cases after narrowing and sequencing the prediction read projections. |
+| Production Chromium Playwright | 18 passed on the final build across mobile emulation and desktop. |
+| Build and hygiene | Frozen lockfile, Prisma generation, migrations, seed, lint, formatting, strict type checking, production builds, local documentation links and Compose config checks passed. Repository and static browser scans found no secret. The submission draft has three lines and 349 characters. |
+| Credentialed AI smoke | Skipped with exit 2 because no live provider credentials were configured. Automated checks used controlled providers. |
+| Public metadata | Anonymous GitHub API check confirmed the repository was public and created on December 25, 2026 at 16:53:59 UTC. The public revision was `8fd055f`. Hosted application behavior and longitudinal uptime remain unverified. |
+
+Run `pnpm test:unit`, `pnpm test:integration`, `pnpm build` and `pnpm test:e2e` with the [documented local configuration](../README.md#automated-checks). The API and browser suites use separate migrated databases and Playwright uses the pinned full Chromium browser. See [known limitations](KNOWN_LIMITATIONS.md) for incomplete acceptance checks.

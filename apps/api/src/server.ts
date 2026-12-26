@@ -43,6 +43,14 @@ async function start(): Promise<void> {
     logger,
     env.CHAT_MODERATION_TIMEOUT_MS,
     env.CHAT_MODERATION_CONCURRENCY,
+    async () =>
+      (
+        await reserveAIRequest(
+          redis,
+          `${env.REALTIME_CHANNEL_PREFIX}:ai:moderation`,
+          env.CHAT_MODERATION_REQUESTS_PER_MINUTE,
+        )
+      ).allowed,
   );
   logger.info({ provider: provider?.name ?? 'unconfigured' }, 'Chat moderation configuration');
   let shuttingDown = false;
@@ -50,6 +58,7 @@ async function start(): Promise<void> {
   const app = createApp({
     logger,
     corsOrigins: env.CORS_ORIGINS,
+    trustedProxies: env.TRUSTED_PROXY_ADDRESSES,
     checkReadiness: createReadinessCheck(
       () => db.$queryRaw`SELECT 1`,
       () => redis.ping(),

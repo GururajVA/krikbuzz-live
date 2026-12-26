@@ -29,7 +29,7 @@ In Compose the API, worker and web containers start directly with Node. Compose 
 
 The shared schemas validate the exact login and signup inputs. The API creates a fan explicitly, while PostgreSQL enforces a unique normalized email. Login compares against a dummy bcrypt digest on unknown emails and returns the same credentials error. The JWT contains a user ID. Authentication verifies the signature, issuer, audience and expiry and reads the current role from PostgreSQL. The role middleware protects the manual simulation command. [Shared schemas](../packages/shared/src/index.ts), [accounts](../apps/api/src/auth/accounts.ts), [middleware](../apps/api/src/auth/middleware.ts).
 
-Redis uses an atomic fixed-window counter per operation, source address and normalized email. The API HMACs rate-limit identifiers, fails closed on store errors and does not trust client-provided forwarding headers. Requests from a shared reverse proxy also share its source-address budget. The per-email budget still applies independently. [Admission limiter](../apps/api/src/auth/rate-limit.ts).
+Redis uses an atomic fixed-window counter per operation, source address and normalized email. The API HMACs rate-limit identifiers and fails closed on store errors. Source addresses are derived from the directly connected peer by default. A private ingress listed in `TRUSTED_PROXY_ADDRESSES` may supply the verified client address. The per-email budget still applies independently. [Admission limiter](../apps/api/src/auth/rate-limit.ts) · [Environment validation](../apps/api/src/platform/env.ts).
 
 The administrator command uses environment input and the same password policy. A conflicting fan account never gains admin privileges through a setup rerun. The web bridge forwards only signup and login and caps each body at 32 KiB. The account screen gates access using an in-memory Zustand session. Server middleware remains responsible for API authorization. [Admin setup](../apps/api/prisma/admin.ts), [web bridge](../apps/web/app/api/auth/%5Baction%5D/route.ts), [web session](../apps/web/app/auth/auth-session.tsx).
 
@@ -221,6 +221,16 @@ Use fixture, event cursor, prediction window or job identifiers to correlate evi
 | A wicket has no alert | Match the delivery sequence with `push_wickets` and `push_attempts`. Compare subscription activation time with wicket creation and check the worker's outcome, attempt count and sanitized status code. HTTP 2xx from a provider means acceptance. Use the actual device to verify display. |
 | An offline scorecard is empty or fails to resume | Visit the match online and inspect the `krikbuzz-offline-v1` asset cache and `krikbuzz:public-scores:v1` entry. Compare the displayed cursor with the first new socket `since` and confirm ordered convergence to the HTTP head. |
 | Speech input is missing, denied or times out | Check speech recognition availability, browser microphone settings and the operating-system permission. Test typed input through the same Ask route to isolate browser recognition from the API. |
+
+### Audit changes and verification entry points
+
+| Module | Responsibility and diagnostic |
+| --- | --- |
+| [HTTP history](../apps/api/src/matches/router.ts) | Reserves an admission slot before database work and releases it in `finally`. It pins the committed head and streams all pages with backpressure. HTTP 503 `HISTORY_BUSY` carries `Retry-After` when all 32 local slots are busy. |
+| [Real-time pages](../apps/api/src/realtime/pages.ts) | Coalesces matching database reads and encodes an immutable UTF-8 buffer once per cached frame. The session must pass `{binary:false}` to `ws` so external consumers still receive JSON text. Compare `seq` and the text opcode in the direct contract integration test. |
+| [Prediction reads](../apps/api/src/predictions/service.ts) | Reads open windows and the caller's bounded recent picks in one repeatable-read transaction. The two queries use a single physical connection in sequence. |
+| [Moderation service](../apps/api/src/chat/moderation.ts) | Enforces the request deadline across the shared budget reservation and the provider call. A provider call only starts after a successful reservation. A rate-limited provider path leaves no public message. |
+| [Load harness](../apps/api/test-support/realtime-load.ts) | Measures the writer and WS receipts with one monotonic clock. Optional process telemetry and the separate reconnect exercise give resource and recovery evidence without changing production behavior. |
 
 ## Source and verification references
 

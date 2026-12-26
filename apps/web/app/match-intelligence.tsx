@@ -7,7 +7,7 @@ import {
   type BallEvent,
   type IntelligenceFrame,
 } from '@krikbuzz/shared';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ApiRequestError, matchEndpoint, requestApi } from './api-client';
 import { useAuth } from './auth/auth-session';
 import { useFeedReading } from './feed-reading';
@@ -22,21 +22,27 @@ export function useIntelligence(
   cycleId: string | null,
   live: IntelligenceFrame[],
   connectionEpoch: number,
+  enabled = true,
 ) {
   const history = useQuery<{ updates: IntelligenceFrame[] }>({
     queryKey: ['intelligence', matchId, cycleId, connectionEpoch],
     placeholderData: (previous) => previous,
+    enabled,
     retry: false,
     queryFn: ({ signal }) =>
       requestApi(`${matchEndpoint(matchId)}/intelligence`, intelligenceResponseSchema, { signal }),
   });
-  const byId = new Map<string, IntelligenceFrame>();
-  for (const update of [...(history.data?.updates ?? []), ...live]) {
-    if (update.matchId !== matchId) continue;
-    const key = `${update.type}:${update.seq}`;
-    if ((byId.get(key)?.revision ?? 0) < update.revision) byId.set(key, update);
-  }
-  return { history, updates: [...byId.values()].sort((a, b) => b.seq - a.seq) };
+  const updates = useMemo(() => {
+    if (!enabled) return [];
+    const byId = new Map<string, IntelligenceFrame>();
+    for (const update of [...(history.data?.updates ?? []), ...live]) {
+      if (update.matchId !== matchId) continue;
+      const key = `${update.type}:${update.seq}`;
+      if ((byId.get(key)?.revision ?? 0) < update.revision) byId.set(key, update);
+    }
+    return [...byId.values()].sort((a, b) => b.seq - a.seq);
+  }, [enabled, history.data, live, matchId]);
+  return { history, updates };
 }
 
 type Intelligence = ReturnType<typeof useIntelligence>;

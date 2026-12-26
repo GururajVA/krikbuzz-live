@@ -70,6 +70,7 @@ export function createModerationService(
   logger: Logger,
   timeout: number,
   concurrency: number,
+  admit: () => Promise<boolean> = async () => true,
 ) {
   let active = 0;
   return async (text: string) => {
@@ -91,14 +92,22 @@ export function createModerationService(
     const started = performance.now();
     const signal = AbortSignal.timeout(timeout);
     let abort: (() => void) | undefined;
+    const classify = async () => {
+      if (!(await admit()) || signal.aborted) {
+        logger.warn(
+          { provider: provider.name, reason: 'quota_or_timeout' },
+          'Chat moderation unavailable',
+        );
+        throw unavailable();
+      }
+      return provider.classify(text, signal);
+    };
     try {
       const deadline = new Promise<never>((_resolve, reject) => {
         abort = () => reject(new Error('Moderation timed out.'));
         signal.addEventListener('abort', abort, { once: true });
       });
-      const decision = moderationDecisionSchema.parse(
-        await Promise.race([provider.classify(text, signal), deadline]),
-      );
+      const decision = moderationDecisionSchema.parse(await Promise.race([classify(), deadline]));
       logger.debug(
         {
           provider: provider.name,
@@ -110,6 +119,7 @@ export function createModerationService(
       );
       return decision;
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       logger.warn(
         {
           provider: provider.name,

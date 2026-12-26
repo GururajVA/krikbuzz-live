@@ -58,6 +58,13 @@ describe('API foundation', () => {
     await request(app)
       .get('/api/missing')
       .expect(404, { error: { code: 'NOT_FOUND', message: 'Endpoint not found' } });
+    await request(app)
+      .post('/api/health')
+      .set('Content-Type', 'application/json; charset=ascii')
+      .send('{"test":true}')
+      .expect(415, {
+        error: { code: 'UNSUPPORTED_ENCODING', message: 'Request body encoding is not supported' },
+      });
   });
 
   it('does not expose internal dependency error details', async () => {

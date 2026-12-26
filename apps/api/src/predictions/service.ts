@@ -117,31 +117,38 @@ export function readPredictionWindows(database: Database, publicId: string, user
     async (tx) => {
       const match = await findMatch(tx, publicId);
       const scope = { matchId: match.id, cycle: { in: [match.cycle, match.cycle + 1n] } };
-      const [windows, picks] = await Promise.all([
-        tx.predictionWindow.findMany({
-          where: { ...scope, status: 'open' },
-          orderBy: [{ cycle: 'asc' }, { innings: 'asc' }, { over: 'asc' }],
-        }),
-        userId
-          ? tx.prediction.findMany({
-              where: {
-                userId,
-                window: {
-                  matchId: match.id,
-                  cycle: { gte: match.cycle > 1n ? match.cycle - 1n : 1n },
-                },
+      const windowFields = {
+        id: true,
+        cycle: true,
+        innings: true,
+        over: true,
+        status: true,
+      } as const;
+      const windows = await tx.predictionWindow.findMany({
+        where: { ...scope, status: 'open' },
+        orderBy: [{ cycle: 'asc' }, { innings: 'asc' }, { over: 'asc' }],
+        select: windowFields,
+      });
+      // Both reads share one transactional connection and the same repeatable snapshot.
+      const picks = userId
+        ? await tx.prediction.findMany({
+            where: {
+              userId,
+              window: {
+                matchId: match.id,
+                cycle: { gte: match.cycle > 1n ? match.cycle - 1n : 1n },
               },
-              orderBy: { acceptedAt: 'desc' },
-              take: 10,
-              select: {
-                id: true,
-                bucket: true,
-                window: true,
-                settlement: { select: { points: true } },
-              },
-            })
-          : [],
-      ]);
+            },
+            orderBy: { acceptedAt: 'desc' },
+            take: 10,
+            select: {
+              id: true,
+              bucket: true,
+              window: { select: windowFields },
+              settlement: { select: { points: true } },
+            },
+          })
+        : [];
       return {
         cycle: match.cycle > 0n ? Number(match.cycle) : null,
         windows: windows.map(view),

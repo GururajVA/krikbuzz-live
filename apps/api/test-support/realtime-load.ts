@@ -37,13 +37,19 @@ export async function measureDelivery({
   balls,
   maxLatencyMs,
   accelerated = false,
+  gateways = 2,
+  reconnect = false,
+  observe = false,
 }: {
   clients: number;
   balls: number;
   maxLatencyMs: number;
   accelerated?: boolean;
+  gateways?: 1 | 2;
+  reconnect?: boolean;
+  observe?: boolean;
 }) {
-  const config = { ...testServices(), prefix: `load-${randomUUID()}` };
+  const config = { ...testServices(), prefix: `load-${randomUUID()}`, measure: observe };
   const database = createDatabase(config.databaseUrl);
   const redis = createRedisConnection(config.redisUrl, 'api', createLogger('load', 'silent'));
   const services: Awaited<ReturnType<typeof startTestService>>[] = [];
@@ -57,7 +63,7 @@ export async function measureDelivery({
     assert.equal(commitSetting?.synchronous_commit, 'on');
     assert.equal(fsyncSetting?.fsync, 'on');
     await seedDemoFixture(database);
-    if (accelerated) fixture = await createTestMatch(database);
+    if (accelerated || observe) fixture = await createTestMatch(database);
     const match =
       fixture ?? (await database.match.findUniqueOrThrow({ where: { publicId: 'demo' } }));
     const baseline = Number(match.currentEventSeq);
@@ -66,24 +72,50 @@ export async function measureDelivery({
       services.push(service);
       return service;
     }
-    const started = await Promise.allSettled([start('server'), start('server'), start('relay')]);
+    const started = await Promise.allSettled([
+      ...Array.from({ length: gateways }, () => start('server')),
+      start('relay'),
+    ]);
     for (const item of started) if (item.status === 'rejected') throw item.reason;
-    const [first, second] = started;
-    assert.ok(first?.status === 'fulfilled' && second?.status === 'fulfilled');
-    const ports = [first.value.port, second.value.port];
-    for (let i = 0; i < clients; i++)
-      connections.push(collect(matchSocketUrl(ports[i % 2]!, match.publicId, baseline)));
-    await Promise.all(connections.map((connection) => connection.ready));
+    const processes = started.map((item) => {
+      assert.ok(item.status === 'fulfilled');
+      return item.value;
+    });
+    const ports = processes.slice(0, gateways).map(({ port }) => port);
+    // Bound handshake concurrency without reducing simultaneous connected client count.
+    for (let i = 0; i < clients; i += 32) {
+      const batch = Array.from({ length: Math.min(32, clients - i) }, (_, offset) =>
+        collect(matchSocketUrl(ports[(i + offset) % gateways]!, match.publicId, baseline)),
+      );
+      connections.push(...batch);
+      await Promise.all(batch.map((connection) => connection.ready));
+    }
     await until(async () => {
       const subscribers = await redis.pubsub('NUMSUB', scoreChannel(config.prefix, match.id));
-      return Number(subscribers[1]) === 2 || undefined;
+      return Number(subscribers[1]) === Math.min(gateways, clients) || undefined;
     });
 
     const beforeCommit = new Map<number, number>();
     const afterCommit = new Map<number, number>();
+    const transactionDurations: number[] = [];
+    const readDbStats = () => database.$queryRaw<
+      {
+        transactions: number;
+        blocksRead: number;
+        blocksHit: number;
+        deadlocks: number;
+      }[]
+    >`SELECT xact_commit::float8 AS transactions, blks_read::float8 AS "blocksRead",
+      blks_hit::float8 AS "blocksHit", deadlocks::float8 AS deadlocks
+      FROM pg_stat_database WHERE datname = current_database()`;
+    const beforeStats = observe ? (await readDbStats())[0] : undefined;
+    if (observe)
+      await Promise.all(processes.map((service) => service.measure('start-measurement')));
     const wallStart = new Date().toISOString();
     let clock = Math.max(Date.now(), match.nextDeliveryAt?.getTime() ?? 0);
+    let nextDeliveryAt = match.nextDeliveryAt;
     for (let i = 0; i < balls;) {
+      const startedAt = performance.now();
       const result = await advanceMatch(database, match.publicId, {
         ...(accelerated ? { now: () => new Date(clock) } : {}),
         beforeCommit: (seq) => {
@@ -91,8 +123,10 @@ export async function measureDelivery({
         },
       });
       if (result.status === 'missing') throw new Error('The measured match was removed.');
+      nextDeliveryAt = result.nextDeliveryAt;
       if (result.status === 'committed') {
         afterCommit.set(result.ball.seq, performance.now());
+        transactionDurations.push(performance.now() - startedAt);
         assert.equal(
           result.ball.seq,
           baseline + i + 1,
@@ -167,11 +201,56 @@ export async function measureDelivery({
       }
       missed += expected.length - seen.size;
     }
+    const wallEnd = new Date().toISOString();
+    const components = observe
+      ? await Promise.all(processes.map((service) => service.measure('end-measurement')))
+      : undefined;
+    const afterStats = observe ? (await readDbStats())[0] : undefined;
+    const databaseStats =
+      beforeStats && afterStats
+        ? {
+            transactions: afterStats.transactions - beforeStats.transactions,
+            blocksRead: afterStats.blocksRead - beforeStats.blocksRead,
+            blocksHit: afterStats.blocksHit - beforeStats.blocksHit,
+            deadlocks: afterStats.deadlocks - beforeStats.deadlocks,
+          }
+        : undefined;
+    let replay;
+    if (reconnect) {
+      const sampled = connections[0]!;
+      sampled.socket.terminate();
+      await sampled.closed;
+      const due = Math.max(Date.now(), nextDeliveryAt?.getTime() ?? 0);
+      const missedBall = await advanceMatch(database, match.publicId, { now: () => new Date(due) });
+      assert.equal(missedBall.status, 'committed');
+      assert.equal(missedBall.ball?.seq, last + 1);
+      const reconnectedAt = performance.now();
+      const resumed = collect(matchSocketUrl(ports.at(-1)!, match.publicId, last));
+      try {
+        await resumed.ready;
+        const live = await advanceMatch(database, match.publicId, {
+          now: () => new Date(due + DELIVERY_INTERVAL_MS),
+        });
+        assert.equal(live.status, 'committed');
+        await until(() => resumed.messages.length >= 2 || undefined);
+        assert.deepEqual(
+          resumed.messages.map(({ seq }) => seq),
+          [last + 1, last + 2],
+        );
+        replay = {
+          passed: true,
+          switchedGateway: gateways === 2,
+          elapsedMs: resumed.messages[1]!.at - reconnectedAt,
+        };
+      } finally {
+        resumed.socket.terminate();
+      }
+    }
     return {
       wallStart,
-      wallEnd: new Date().toISOString(),
+      wallEnd,
       clients,
-      gateways: 2,
+      gateways,
       balls,
       baseline,
       last,
@@ -188,6 +267,10 @@ export async function measureDelivery({
       outboxPublished,
       maxFrameBytes,
       accelerated,
+      transactionMs: metrics(transactionDurations),
+      components,
+      databaseStats,
+      replay,
     };
   } finally {
     for (const client of connections) client.socket.terminate();
@@ -233,6 +316,9 @@ if (process.argv[1]?.endsWith('realtime-load.ts')) {
       clients: { type: 'string', default: '50' },
       balls: { type: 'string', default: '120' },
       'max-latency-ms': { type: 'string', default: '1000' },
+      gateways: { type: 'string', default: '2' },
+      reconnect: { type: 'boolean', default: false },
+      observe: { type: 'boolean', default: false },
     },
   });
   const [clients, balls, maxLatencyMs] = [
@@ -242,14 +328,18 @@ if (process.argv[1]?.endsWith('realtime-load.ts')) {
   ];
   if (
     ![clients, balls, maxLatencyMs].every((value) => Number.isSafeInteger(value) && value > 0) ||
-    clients! > 128 ||
-    balls! > 600
+    clients! > 256 ||
+    balls! > 600 ||
+    !['1', '2'].includes(values.gateways)
   )
-    throw new Error('Use 1–128 clients, 1–600 balls and a positive millisecond threshold.');
+    throw new Error('Use 1–256 clients, 1–2 gateways, 1–600 balls and a positive threshold.');
   const result = await measureDelivery({
     clients: clients!,
     balls: balls!,
     maxLatencyMs: maxLatencyMs!,
+    gateways: values.gateways === '1' ? 1 : 2,
+    reconnect: values.reconnect,
+    observe: values.observe,
   });
   console.log(JSON.stringify(result, null, 2));
   assertBenchmark(result);

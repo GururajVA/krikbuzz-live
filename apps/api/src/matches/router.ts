@@ -19,6 +19,7 @@ import { readDeliveryPage } from './history.js';
 import { advanceMatch } from './simulation.js';
 
 const sequenceSchema = sequenceQuerySchema.optional();
+const maximumHistoryStreams = 32;
 
 function matchId(value: unknown): string {
   const parsed = matchIdSchema.safeParse(value);
@@ -52,6 +53,7 @@ export function createMatchesRouter(
   vapid?: VapidConfig,
 ) {
   const router = Router();
+  let historyStreams = 0;
   router.use('/matches/:id', createPredictionRouter(database, signingSecret));
   if (chat) router.use('/matches/:id', createChatRouter(database, signingSecret, chat));
   if (intelligence)
@@ -104,13 +106,19 @@ export function createMatchesRouter(
     const cursor = sequenceSchema.safeParse(request.query.since);
     if (!cursor.success)
       throw new ApiError(400, 'INVALID_SEQUENCE', 'Since must be a nonnegative integer sequence.');
-    const match = await database.match.findUnique({
-      where: { publicId: id },
-      select: { id: true, currentEventSeq: true },
-    });
-    if (!match) missingMatch();
-    response.type('application/json').setHeader('Cache-Control', 'no-store');
+    if (historyStreams >= maximumHistoryStreams) {
+      response.setHeader('Retry-After', 1);
+      throw new ApiError(503, 'HISTORY_BUSY', 'Match history is busy. Try again shortly.');
+    }
+    historyStreams++;
     try {
+      const match = await database.match.findUnique({
+        where: { publicId: id },
+        select: { id: true, currentEventSeq: true },
+      });
+      if (!match) missingMatch();
+      response.type('application/json').setHeader('Cache-Control', 'no-store');
+      response.setTimeout(15_000, () => response.destroy());
       await pipeline(
         Readable.from(
           ballHistory(database, match.id, BigInt(cursor.data ?? 0), match.currentEventSeq),
@@ -124,6 +132,8 @@ export function createMatchesRouter(
         error.code === 'ERR_STREAM_PREMATURE_CLOSE'
       ))
         throw error;
+    } finally {
+      historyStreams--;
     }
   });
 

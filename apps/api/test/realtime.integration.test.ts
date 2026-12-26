@@ -61,9 +61,9 @@ function writer(publicId: string, completeCycles = false) {
   };
 }
 
-async function redisFaultProxy() {
-  const address = new URL(services.redisUrl);
-  const target = { host: address.hostname, port: Number(address.port || 6379) };
+async function dependencyFaultProxy(connectionUrl: string, defaultPort: number) {
+  const address = new URL(connectionUrl);
+  const target = { host: address.hostname, port: Number(address.port || defaultPort) };
   const active = new Set<Socket>();
   let available = true;
   const server = createServer((socket) => {
@@ -116,7 +116,7 @@ test('delivers every ball to 50 simultaneous clients on two API processes within
 }, 45_000);
 
 test('recovers the last unpublished ball during Redis interruption and resumes on a restarted gateway', async () => {
-  const proxy = await redisFaultProxy();
+  const proxy = await dependencyFaultProxy(services.redisUrl, 6379);
   const match = await createTestMatch(database);
   const config = { ...services, redisUrl: proxy.url, prefix: `fault-${randomUUID()}` };
   const redis = createRedisConnection(services.redisUrl, 'api', logger);
@@ -184,6 +184,51 @@ test('recovers the last unpublished ball during Redis interruption and resumes o
     for (const client of clients) client.socket.terminate();
     await Promise.allSettled(children.map((child) => child.stop()));
     await Promise.all([proxy.close(), closeRedisConnection(redis)]);
+    await match.remove();
+  }
+}, 45_000);
+
+test('liveness survives a PostgreSQL connection cut and a recovered gateway replays the durable suffix', async () => {
+  const proxy = await dependencyFaultProxy(services.databaseUrl, 5432);
+  const match = await createTestMatch(database);
+  const service = await startTestService('server', {
+    ...services,
+    databaseUrl: proxy.url,
+    prefix: `database-fault-${randomUUID()}`,
+  });
+  const origin = `http://127.0.0.1:${service.port}`;
+  const write = writer(match.publicId);
+  const first = collect(matchSocketUrl(service.port, match.publicId, 0));
+  let resumed: ReturnType<typeof collect> | undefined;
+  try {
+    await first.ready;
+    await write();
+    await until(() => first.messages.length === 1 || undefined);
+    proxy.cut();
+    const readiness = await fetch(`${origin}/api/readiness`);
+    expect(readiness.status).toBe(503);
+    expect(await readiness.json()).toMatchObject({ dependencies: { postgres: 'unavailable' } });
+    const liveness = await fetch(`${origin}/api/health`);
+    expect(liveness.status).toBe(200);
+    expect(await liveness.text()).toBe('{"status":"ok"}');
+
+    first.socket.close();
+    await first.closed;
+    await write();
+    await write();
+    proxy.restore();
+    await until(async () => (await fetch(`${origin}/api/readiness`)).ok || undefined);
+    resumed = collect(matchSocketUrl(service.port, match.publicId, 1));
+    await resumed.ready;
+    await write();
+    await until(() => resumed!.messages.length === 3 || undefined);
+    expect(resumed.messages.map(({ seq }) => seq)).toEqual([2, 3, 4]);
+    expect(resumed.invalid).toBe(0);
+  } finally {
+    first.socket.terminate();
+    resumed?.socket.terminate();
+    await service.stop();
+    await proxy.close();
     await match.remove();
   }
 }, 45_000);

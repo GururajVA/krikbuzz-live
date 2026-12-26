@@ -10,6 +10,7 @@ import type { CheckReadiness } from './platform/readiness.js';
 type AppOptions = {
   logger: Logger;
   corsOrigins: readonly string[];
+  trustedProxies?: string[];
   checkReadiness: CheckReadiness;
   isShuttingDown?: () => boolean;
   authRouter?: Router;
@@ -19,6 +20,7 @@ type AppOptions = {
 export function createApp({
   logger,
   corsOrigins,
+  trustedProxies = [],
   checkReadiness,
   isShuttingDown,
   authRouter,
@@ -27,6 +29,7 @@ export function createApp({
   const app = express();
   const allowedOrigins = new Set(corsOrigins);
   app.disable('x-powered-by');
+  if (trustedProxies.length) app.set('trust proxy', trustedProxies);
 
   app.use((request, response, next) => {
     const requestId = randomUUID();

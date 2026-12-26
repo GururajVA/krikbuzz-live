@@ -3,6 +3,16 @@ import { readBoundedBody } from '../../../bounded-body';
 
 export const runtime = 'nodejs';
 type Context = { params: Promise<{ id: string; action: string }> };
+const methodsByAction: ReadonlyMap<string, readonly string[]> = new Map([
+  ['chat', ['GET', 'POST']],
+  ['predictions', ['GET', 'POST']],
+  ['push', ['GET', 'PUT', 'PATCH', 'DELETE']],
+  ['balls', ['GET']],
+  ['simulate', ['POST']],
+  ['ask', ['POST']],
+  ['intelligence', ['GET']],
+  ['leaderboard', ['GET']],
+]);
 
 function error(status: number, code: string, message: string) {
   return Response.json(
@@ -15,16 +25,7 @@ async function forward(request: Request, context: Context) {
   const { id, action } = await context.params;
   const target = matchIdSchema.safeParse(id);
   if (!target.success) return error(400, 'INVALID_MATCH_ID', 'Invalid match ID.');
-  if (
-    action !== 'chat' &&
-    action !== 'predictions' &&
-    !(action === 'push' && ['GET', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) &&
-    !(action === 'balls' && request.method === 'GET') &&
-    !(action === 'simulate' && request.method === 'POST') &&
-    !(action === 'ask' && request.method === 'POST') &&
-    !(action === 'intelligence' && request.method === 'GET') &&
-    (action !== 'leaderboard' || request.method !== 'GET')
-  ) {
+  if (!methodsByAction.get(action)?.includes(request.method)) {
     return error(404, 'NOT_FOUND', 'Endpoint not found');
   }
   const unavailable = () =>
@@ -83,16 +84,12 @@ async function forward(request: Request, context: Context) {
             ),
       ]),
     });
-    return new Response(response.body, {
-      status: response.status,
-      headers: {
-        'Content-Type': response.headers.get('Content-Type') ?? 'application/json',
-        'Cache-Control': 'no-store',
-        ...(response.headers.has('Retry-After')
-          ? { 'Retry-After': response.headers.get('Retry-After') ?? '' }
-          : {}),
-      },
-    });
+    const upstreamHeaders = new Headers({ 'Cache-Control': 'no-store' });
+    for (const name of ['Content-Type', 'Retry-After', 'WWW-Authenticate', 'X-Request-Id']) {
+      const value = response.headers.get(name);
+      if (value) upstreamHeaders.set(name, value);
+    }
+    return new Response(response.body, { status: response.status, headers: upstreamHeaders });
   } catch {
     return unavailable();
   } finally {

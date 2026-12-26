@@ -128,6 +128,8 @@ Provision persistent PostgreSQL and Redis on the hosting platform. Build the wor
 
 For the host build, supervise `pnpm start`, `pnpm worker:start`, `pnpm simulator:start` and `pnpm relay:start`. Run multiple API replicas with the same `JWT_SECRET` and `REALTIME_CHANNEL_PREFIX` and point each at the same PostgreSQL primary and Redis. Configure the web's server-only `API_ORIGIN`. Route HTTPS `/api` and upgraded `/ws` traffic to the API replicas and web pages to Next.js. Include the public web origin in `CORS_ORIGINS`. Configure the ingress for persistent upgrades and idle timeouts above the 25-second heartbeat interval. After release, check readiness, open a public socket and confirm the demo sequence advances. [Deployment architecture](ARCHITECTURE.md#unattended-deployment).
 
+For source-based quotas behind a private reverse proxy, set `TRUSTED_PROXY_ADDRESSES` on the API to that proxy's addresses or narrowly scoped CIDRs. Configure the ingress to remove client-supplied forwarding headers and add the verified client address. Keep the API private to that ingress. The default uses the directly connected peer. Set `CHAT_MODERATION_REQUESTS_PER_MINUTE` within the selected provider quota and leave capacity for Ask and background jobs.
+
 ## Submission
 
 - Use a public GitHub repository created after December 21, 2026 at 12:00 a.m. Verify the host-recorded creation time and use the organizer's time zone if the comparison depends on it. Preserve the genuine commit history.
@@ -149,4 +151,5 @@ The candidate should be able to explain each claim in the description and trace 
 - Database model, scoring rules and delivery verification. [Data model](docs/DATA_MODEL.md) · [Cricket rules](docs/CRICKET_RULES.md) · [Real-time design](docs/REALTIME.md)
 - Implementation walkthrough and technical interview preparation. [Developer guide](docs/DEVELOPER_GUIDE.md)
 - Phase deliverables and evidence. [Implementation plan](docs/IMPLEMENTATION_PLAN.md) · [Test matrix](docs/TEST_MATRIX.md)
+- Independent local verification and release boundaries. [Test report](docs/TEST_REPORT.md) · [Performance report](docs/PERFORMANCE_REPORT.md) · [Security review](docs/SECURITY_REVIEW.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - Shared coding-agent instructions. [AGENTS.md](AGENTS.md) · [GEMINI.md](GEMINI.md)

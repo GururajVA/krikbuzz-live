@@ -30,4 +30,16 @@ describe('server environment', () => {
       /^Invalid or missing environment variables: DATABASE_URL$/,
     );
   });
+
+  it('leaves forwarding untrusted unless an operator lists specific proxy addresses', () => {
+    const local = { ...connections, NODE_ENV: 'test' };
+    expect(readEnvironment(local).TRUSTED_PROXY_ADDRESSES).toEqual([]);
+    expect(
+      readEnvironment({ ...local, TRUSTED_PROXY_ADDRESSES: '10.21.0.0/24, ::1' })
+        .TRUSTED_PROXY_ADDRESSES,
+    ).toEqual(['10.21.0.0/24', '::1']);
+    expect(() => readEnvironment({ ...local, TRUSTED_PROXY_ADDRESSES: '0.0.0.0/0' })).toThrow(
+      'TRUSTED_PROXY_ADDRESSES',
+    );
+  });
 });

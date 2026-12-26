@@ -140,6 +140,13 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Voice input supports browser permission and error states and an editable transcript. Submission uses the existing grounded Ask route. Browser speech synthesis can read the resulting answer aloud when available.
 - The post-change full-cadence benchmark covered 50 clients, two API gateways and 30 balls. All 1,500 client-ball pairs arrived with zero missed, duplicate, late or out-of-order deliveries. Conservative p50, p95, p99 and maximum were 76.4, 183.4, 276.8 and 281.9 ms locally. [Verification scope and device checks](TEST_MATRIX.md#bonus-verification).
 
+## Independent local QA, security and performance audit
+
+- Verified all required public HTTP operations and the text WebSocket frame with an external client. The final audit covered 76 distinct automated tests, with repeat passes for affected contract, simulation, prediction and WebSocket suites. A real PostgreSQL TCP interruption preserved liveness and recovered the exact missing range after reconnect. [Test report](TEST_REPORT.md).
+- Re-ran local full-cadence load at 1, 10, 50, 100 and 200 clients on one and two gateways. The two-gateway 120-ball run delivered all 6,000 pairs within one second, with a 713.1 ms conservative maximum and zero misses, duplicates, ordering errors or reconnect failures. Recorded CPU, memory, event-loop delay, database counters and query plans. [Performance report](PERFORMANCE_REPORT.md).
+- Patched two high-severity transitive dependencies. Repeat scans reported zero known npm advisories and no Git or static browser secret leaks. Added bounded history admission, a shared moderation budget and opt-in trusted ingress configuration. Reused encoded WebSocket buffers and deferred inactive match panels. [Security review](SECURITY_REVIEW.md).
+- Verified public repository metadata and the submission draft's shape. The public revision observed was `8fd055f`. The audit leaves evaluator behavior for repeated prediction coordinates, credentialed AI, vendor push and physical devices, production ingress and evaluation-period availability open. [Known limitations](KNOWN_LIMITATIONS.md).
+
 ## Pending
 
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.

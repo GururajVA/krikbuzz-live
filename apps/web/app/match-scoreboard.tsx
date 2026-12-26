@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { DEMO_MATCH_PUBLIC_ID, type MatchFeed } from '@krikbuzz/shared';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
@@ -18,10 +19,17 @@ import {
 import { PanelError, PanelSkeleton } from './panel-state';
 import { Leaderboard, PredictionPanel, usePredictionRefresh } from './prediction-panel';
 import { AtTheCrease, ScoreHero } from './score-hero';
-import { ScorecardDetail } from './scorecard-detail';
 import { discardPublicScore, readPublicScore, savePublicScore } from './public-score-cache';
 import { useMatchStream } from './use-match-stream';
-import { WicketAlerts } from './wicket-alerts';
+
+const ScorecardDetail = dynamic(
+  () => import('./scorecard-detail').then((module) => module.ScorecardDetail),
+  { loading: () => <PanelSkeleton label="Loading detailed scorecard" rows={5} /> },
+);
+const WicketAlerts = dynamic(
+  () => import('./wicket-alerts').then((module) => module.WicketAlerts),
+  { loading: () => <PanelSkeleton label="Loading wicket alerts" rows={2} /> },
+);
 
 export const matchViews = [
   ['', 'Overview'],
@@ -55,8 +63,15 @@ function LiveMatch({
     intelligence,
   } = useMatchStream(match.id, initialBall, wsOrigin);
   const cycleId = ball?.cycleId ?? match.cycleId;
-  const archive = useInningsDeliveries(match.id, ball, live);
-  const editorial = useIntelligence(match.id, cycleId, intelligence, connectionEpoch);
+  const showBallHistory = view !== 'predictions';
+  const archive = useInningsDeliveries(match.id, ball, live, false, showBallHistory);
+  const editorial = useIntelligence(
+    match.id,
+    cycleId,
+    intelligence,
+    connectionEpoch,
+    showBallHistory,
+  );
   const hero = useRef<HTMLDivElement>(null);
   const [belowScore, setBelowScore] = useState(false);
   usePredictionRefresh(match.id, ball, predictionRevision, connectionEpoch);

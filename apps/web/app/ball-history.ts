@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { ballHistoryResponseSchema, type BallEvent } from '@krikbuzz/shared';
+import { useMemo } from 'react';
 import { matchEndpoint, requestApi } from './api-client';
 
 export function useInningsDeliveries(
@@ -9,6 +10,7 @@ export function useInningsDeliveries(
   ball: BallEvent | null,
   live: BallEvent[],
   readPrevious = false,
+  enabled = true,
 ) {
   const inningsStart = ball ? ball.seq - ball.delivery.attempt : 0;
   const since =
@@ -19,15 +21,17 @@ export function useInningsDeliveries(
       requestApi(`${matchEndpoint(matchId)}/balls?since=${since}`, ballHistoryResponseSchema, {
         signal,
       }),
-    enabled: ball !== null,
+    enabled: enabled && ball !== null,
     refetchOnWindowFocus: false,
     retry: false,
   });
-  const bySeq = new Map<number, BallEvent>();
-  for (const event of [...(history.data?.balls ?? []), ...live, ...(ball ? [ball] : [])]) {
-    if (ball && event.cycleId === ball.cycleId && event.seq <= ball.seq)
-      bySeq.set(event.seq, event);
-  }
-  const deliveries = [...bySeq.values()].sort((first, second) => second.seq - first.seq);
+  const deliveries = useMemo(() => {
+    if (!enabled || !ball) return [];
+    const bySeq = new Map<number, BallEvent>();
+    for (const event of [...(history.data?.balls ?? []), ...live, ball]) {
+      if (event.cycleId === ball.cycleId && event.seq <= ball.seq) bySeq.set(event.seq, event);
+    }
+    return [...bySeq.values()].sort((first, second) => second.seq - first.seq);
+  }, [ball, enabled, history.data, live]);
   return { history, deliveries };
 }

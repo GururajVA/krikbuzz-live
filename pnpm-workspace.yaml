@@ -2,6 +2,11 @@ packages:
   - apps/*
   - packages/*
 
+# Prisma's CLI currently resolves older releases of these transitive dependencies.
+overrides:
+  'effect@<=3.22.0': 3.22.1
+  'mysql2@<=3.24.6': 3.25.0
+
 onlyBuiltDependencies:
   - '@prisma/engines'
   - bcrypt

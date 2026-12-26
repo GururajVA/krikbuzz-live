@@ -13,13 +13,13 @@ const maxParallelReads = 16;
 export const MAX_SOCKET_BYTES = 64 * 1024;
 
 export class RealtimeCapacityError extends Error {}
-export type Frame = { seq: bigint; payload: string; bytes: number };
+export type Frame = { seq: bigint; payload: Buffer };
 
 function frame(seq: bigint, event: object): Frame {
-  const payload = JSON.stringify(event);
-  const bytes = Buffer.byteLength(payload);
-  if (bytes > MAX_SOCKET_BYTES) throw new Error('Persisted event exceeds the frame budget.');
-  return { seq, payload, bytes };
+  const payload = Buffer.from(JSON.stringify(event), 'utf8');
+  if (payload.byteLength > MAX_SOCKET_BYTES)
+    throw new Error('Persisted event exceeds the frame budget.');
+  return { seq, payload };
 }
 
 function cachePages(read: (matchId: string, after: bigint, end: bigint) => Promise<Frame[]>) {

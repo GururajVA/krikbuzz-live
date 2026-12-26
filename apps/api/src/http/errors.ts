@@ -21,6 +21,12 @@ function mapError(error: unknown): ApiError {
     if (error.type === 'entity.too.large') {
       return new ApiError(413, 'BODY_TOO_LARGE', 'Request body is too large');
     }
+    if (error.type === 'encoding.unsupported' || error.type === 'charset.unsupported') {
+      return new ApiError(415, 'UNSUPPORTED_ENCODING', 'Request body encoding is not supported');
+    }
+    if (error.type === 'request.size.invalid') {
+      return new ApiError(400, 'INVALID_BODY_SIZE', 'Request body size is invalid');
+    }
   }
 
   if (error instanceof URIError) {
@@ -31,9 +37,11 @@ function mapError(error: unknown): ApiError {
 }
 
 export function createErrorHandler(logger: Logger): ErrorRequestHandler {
-  return (error: unknown, _request, response, next) => {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- Express requires four arguments for error middleware.
+  return (error: unknown, _request, response, _next) => {
     if (response.headersSent) {
-      next(error);
+      logger.warn({ requestId: response.getHeader('X-Request-Id') }, 'HTTP stream failed');
+      response.destroy();
       return;
     }
     const mapped = mapError(error);

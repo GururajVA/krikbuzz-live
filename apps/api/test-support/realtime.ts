@@ -59,11 +59,17 @@ async function freePort() {
 
 export async function startTestService(
   kind: 'server' | 'relay',
-  config: { databaseUrl: string; redisUrl: string; prefix: string },
+  config: {
+    databaseUrl: string;
+    redisUrl: string;
+    prefix: string;
+    measure?: boolean;
+  },
   reusePort?: number,
 ) {
   const port = reusePort ?? (await freePort());
-  const child = spawn(process.execPath, ['--import', 'tsx', `src/${kind}.ts`], {
+  const imports = config.measure ? ['--import', './test-support/load-metrics.mjs'] : [];
+  const child = spawn(process.execPath, ['--import', 'tsx', ...imports, `src/${kind}.ts`], {
     cwd: fileURLToPath(new URL('../', import.meta.url)),
     env: {
       ...process.env,
@@ -75,15 +81,16 @@ export async function startTestService(
       REDIS_URL: config.redisUrl,
       REALTIME_CHANNEL_PREFIX: config.prefix,
       CORS_ORIGINS: 'http://127.0.0.1:3100',
+      AI_PROVIDER: '',
     },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: config.measure ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
   const append = (chunk: Buffer) => {
     logs = (logs + chunk.toString()).slice(-2_500);
   };
-  child.stdout.on('data', append);
-  child.stderr.on('data', append);
+  child.stdout?.on('data', append);
+  child.stderr?.on('data', append);
   const exit = new Promise<void>((resolve) => {
     child.once('exit', () => resolve());
     child.once('error', () => resolve());
@@ -99,7 +106,13 @@ export async function startTestService(
         throw new Error(`${kind} stopped:\n${logs}`);
       return logs.includes(ready) || undefined;
     }, 15_000);
-    return { port, stop };
+    async function measure(command: 'start-measurement' | 'end-measurement') {
+      const reply = once(child, 'message', { signal: AbortSignal.timeout(5_000) });
+      child.send(command);
+      const [result] = await reply;
+      return result as Record<string, unknown>;
+    }
+    return { port, stop, measure };
   } catch (error) {
     await stop();
     throw error;

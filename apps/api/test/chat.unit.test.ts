@@ -1,6 +1,6 @@
 import { chatRequestSchema } from '@krikbuzz/shared';
 import { Writable } from 'node:stream';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createModerationProvider, createModerationService } from '../src/chat/moderation.js';
 import pino from 'pino';
 
@@ -127,4 +127,20 @@ test('fails closed on invalid categories, unexpected fields, provider errors and
   expect(messages.join('')).toContain('invalid_output');
   expect(messages.join('')).not.toContain(privateText);
   expect(messages.join('')).not.toContain('test-key');
+});
+
+test('exhausting the shared budget does not call the moderation provider', async () => {
+  const classify = vi.fn(async () => ({ verdict: 'allow', category: 'none' }));
+  const moderate = createModerationService(
+    { name: 'test', classify },
+    logger,
+    500,
+    1,
+    async () => false,
+  );
+  await expect(moderate('Good innings.')).rejects.toMatchObject({
+    statusCode: 503,
+    code: 'CHAT_MODERATION_UNAVAILABLE',
+  });
+  expect(classify).not.toHaveBeenCalled();
 });

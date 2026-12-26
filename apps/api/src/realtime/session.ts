@@ -38,11 +38,14 @@ export function createScoreSession(
   }
 
   async function send(frame: Frame) {
-    if (socket.bufferedAmount + frame.bytes > maxBytes) throw new RealtimeCapacityError();
+    if (socket.bufferedAmount + frame.payload.byteLength > maxBytes)
+      throw new RealtimeCapacityError();
     writingSince = Date.now();
     try {
       await new Promise<void>((resolve, reject) => {
-        socket.send(frame.payload, (error) => (error ? reject(error) : resolve()));
+        socket.send(frame.payload, { binary: false }, (error) =>
+          error ? reject(error) : resolve(),
+        );
       });
     } finally {
       writingSince = 0;
