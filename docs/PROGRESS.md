@@ -153,6 +153,7 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Rehearsed a fresh volume, migrations and idempotent `demo` seed, autonomous progression, HTTPS and WSS, protected admin action, automatic simulator restart, Redis interruption and relay recovery. Restored a verified PostgreSQL dump to a separate rehearsal database. [Release test evidence](TEST_REPORT.md#production-image-rehearsal).
 - Ran 50 clients through the rehearsal HTTPS proxy for 30 balls. All 1,500 pairs arrived on time with no misses, duplicates or reordering. The conservative maximum was 247.1 ms. The final public run requires a provisioned host and DNS. [Proxy rehearsal](PERFORMANCE_REPORT.md#production-proxy-rehearsal).
 - Added public smoke/load tooling, a production-rehearsal CI job, deployment and recovery instructions, and real desktop and mobile screenshots. The release-preparation regression rerun passed all 77 automated checks. Chat was verified to fail closed without credentials. Live provider checks, public HTTPS/WSS and operational uptime are pending.
+- Added the one-shot production `provider-check` command. Verified with a rebuilt tools image that it receives only provider settings, starts without the data services and exits `2` when the key is absent. The follow-up passed 25 unit tests, lint, strict type checking and formatting. [Provider acceptance steps](DEPLOYMENT.md#provision-an-administrator-and-run-public-checks).
 
 ## Pending
 

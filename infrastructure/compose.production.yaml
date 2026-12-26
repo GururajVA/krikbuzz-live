@@ -237,6 +237,17 @@ services:
       VERIFY_ORIGIN: ${PUBLIC_ORIGIN:?Set the exact HTTPS public origin}
     networks: [application]
 
+  provider-check:
+    profiles: [tools]
+    <<: *runtime
+    restart: 'no'
+    image: krikbuzz-production-tools:${IMAGE_TAG:-local}
+    pull_policy: never
+    working_dir: /workspace/apps/api
+    command: ['node', '--import', 'tsx', 'test-support/ai-smoke.ts']
+    environment: *ai-env
+    networks: [application]
+
 networks:
   application:
     ipam:

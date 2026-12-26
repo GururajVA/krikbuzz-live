@@ -5,11 +5,11 @@ import { planCommentary, planSummary } from '../src/ai/editorial.js';
 import { createAIProvider } from '../src/ai/provider.js';
 import { createAIRunner, type AIRunner } from '../src/ai/runtime.js';
 import { applyDelivery, startInnings } from '../src/matches/scoring.js';
-import { readWorkerEnvironment } from '../src/platform/env.js';
+import { readProviderEnvironment } from '../src/platform/env.js';
 import { createLogger } from '../src/platform/logger.js';
 
 async function smoke() {
-  const env = readWorkerEnvironment();
+  const env = readProviderEnvironment();
   const provider = createAIProvider(env);
   if (!provider) {
     console.error(

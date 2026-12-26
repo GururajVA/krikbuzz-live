@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readEnvironment } from '../../apps/api/src/platform/env.js';
+import { readEnvironment, readProviderEnvironment } from '../../apps/api/src/platform/env.js';
 
 const connections = {
   DATABASE_URL: 'postgresql://user:do-not-print@localhost/krikbuzz',
@@ -28,6 +28,16 @@ describe('server environment', () => {
     const invalid = { ...connections, DATABASE_URL: 'https://user:do-not-print@localhost/db' };
     expect(() => readEnvironment({ ...invalid, NODE_ENV: 'test' })).toThrow(
       /^Invalid or missing environment variables: DATABASE_URL$/,
+    );
+  });
+
+  it('validates provider-only settings without database or Redis credentials', () => {
+    expect(readProviderEnvironment({ AI_PROVIDER: 'gemini', AI_TIMEOUT_MS: '750' })).toMatchObject({
+      AI_PROVIDER: 'gemini',
+      AI_TIMEOUT_MS: 750,
+    });
+    expect(() => readProviderEnvironment({ AI_PROVIDER: 'unknown' })).toThrow(
+      /^Invalid or missing environment variables: AI_PROVIDER$/,
     );
   });
 

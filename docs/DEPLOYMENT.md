@@ -43,7 +43,7 @@ Set `ACME_EMAIL`, `IMAGE_TAG` to the release commit or release tag, and `AI_PROV
 | `APP_DATABASE_PASSWORD`, `POSTGRES_PASSWORD`, `DATABASE_NAME`, `REDIS_PASSWORD` | Private data services. PostgreSQL creates the non-superuser `krikbuzz` database owner once on a new volume. `POSTGRES_PASSWORD` is reserved for the bootstrap role and backups. Migrations and application roles use `APP_DATABASE_PASSWORD`. Changing the env file alone does not rotate an existing database role. |
 | `APPLICATION_SUBNET`, `PROXY_ADDRESS` | Private Compose bridge and Caddy’s fixed IP trusted by Express for forwarded client information. Change both if the default address range conflicts with the host. Place Caddy directly on the public edge. |
 | `JWT_SECRET`, `IMAGE_TAG`, `LOG_LEVEL` | Shared production token signing secret, image revision and process log level. A JWT secret rotation expires prior sessions. |
-| `AI_PROVIDER`, `GEMINI_*`, `GROQ_*`, `AI_*`, `CHAT_MODERATION_*` | API and worker only. Use a model with structured output. Ask, moderation and background jobs have independent concurrency and request budgets. Review shared provider quotas and costs before changing them. |
+| `AI_PROVIDER`, `GEMINI_*`, `GROQ_*`, `AI_*`, `CHAT_MODERATION_*` | Provider and model settings go to the API, worker and on-demand provider check. The API and worker also receive the budgets for their respective workloads. Use a model with structured output and review shared provider quotas and costs. |
 | `VAPID_SUBJECT`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Optional API and worker configuration for authenticating encrypted Web Push. Preserve the pair across deploys. |
 
 ## Boot and qualify the release
@@ -86,7 +86,13 @@ compose run --rm --no-deps -e VERIFY_ADMIN_EMAIL -e VERIFY_ADMIN_PASSWORD verify
 unset ADMIN_EMAIL ADMIN_NAME ADMIN_PASSWORD VERIFY_ADMIN_EMAIL VERIFY_ADMIN_PASSWORD
 ```
 
-The smoke uses the actual HTTPS/WSS origin and checks health, replay, auth, predictions, standings, Ask, approved chat and admin authorization. It creates a named release-check fan and one visible benign message. It does not print either account’s token or password. For an isolated rehearsal only, `--expect-chat-unavailable` proves the unconfigured provider path fails closed. Confirm commentary and innings highlights have generated results, and run the provider smoke using the selected key privately.
+The smoke uses the actual HTTPS/WSS origin and checks health, replay, auth, predictions, standings, Ask, approved chat and admin authorization. It creates a named release-check fan and one visible benign message. It does not print either account’s token or password. For an isolated rehearsal only, `--expect-chat-unavailable` proves the unconfigured provider path fails closed.
+
+Run the provider check with the selected provider key in the private host environment file. The container receives only provider settings and uses synthetic match facts to verify commentary, innings highlights and question intent. Require exit code `0` for the live provider gate. Exit code `2` means the provider is unconfigured. Then confirm that commentary and innings highlights produced by the deployed worker appear for real deliveries and completed innings.
+
+```sh
+compose run --rm --no-deps provider-check
+```
 
 Run the public 50-client test on the same Linux host as the production PostgreSQL service. The verifier uses the public hostname. The timestamps come from the database clock before commit, conservatively measured through the public TLS proxy using the same host clock plus a 20 ms margin. A host-local run verifies the deployed ingress path. Verify reachability separately from outside the host’s network. The load option is read-only.
 

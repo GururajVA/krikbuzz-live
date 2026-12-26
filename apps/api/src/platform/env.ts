@@ -75,6 +75,7 @@ const aiSettings = {
   GROQ_API_KEY: optionalSetting(z.string().max(1024)),
   AI_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
 };
+const providerSchema = z.object(aiSettings);
 
 const apiSchema = z
   .object({
@@ -153,6 +154,10 @@ export function readEnvironment(input: NodeJS.ProcessEnv = process.env) {
 
 export function readWorkerEnvironment(input: NodeJS.ProcessEnv = process.env) {
   return parseEnvironment(workerSchema, input);
+}
+
+export function readProviderEnvironment(input: NodeJS.ProcessEnv = process.env) {
+  return parseEnvironment(providerSchema, input);
 }
 
 export function readSimulatorEnvironment(input: NodeJS.ProcessEnv = process.env) {

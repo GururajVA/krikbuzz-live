@@ -76,7 +76,7 @@ jobs:
               printf '%s=%s\n' "$name" "$(openssl rand -hex 32)"
             done
           } > "$RUNNER_TEMP/krikbuzz.env"
-          docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" config --quiet
+          docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" --profile tools config --quiet
       - name: Build and boot production containers
         run: |
           docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" build api web db-init
@@ -97,6 +97,11 @@ jobs:
             -e NODE_EXTRA_CA_CERTS=/tmp/krikbuzz-ca.crt \
             -e VERIFY_ORIGIN=https://localhost:18443 krikbuzz-production-tools:ci \
             pnpm verify:release --smoke --expect-chat-unavailable --same-host-load --clients 12 --balls 8
+      - name: Verify the provider check reports missing credentials
+        run: |
+          result=0
+          docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" run --rm --no-deps provider-check || result=$?
+          test "$result" -eq 2
       - name: Record containers on failure
         if: failure()
         run: docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" ps --all
