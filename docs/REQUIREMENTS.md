@@ -88,6 +88,14 @@ The evaluation target is **100 core points plus 30 bonus points**. The brief sup
 | T07 | Simulation progress remains independent of LLM latency, errors and rate limits. |
 | T08 | Create a documented monorepo layout and implementation-ready architecture for data, frontend, backend, HTTP, WebSocket, scoring, recovery, predictions, AI, chat, Redis, scaling, security and deployment. Provide ordered implementation phases with acceptance, dependencies and commands. |
 
+## M5 fan chat requirements
+
+- `POST /api/matches/:id/chat` accepts `{"text":"..."}` from authenticated users. Isolate rooms by match. Persist only approved messages in PostgreSQL, publish them through Redis and WebSocket gateways, and provide paginated history with deterministic order and duplicate protection. Display the author, message and timestamp as plain text with a validated length limit.
+- Enforce at most five attempts per user and per match in a rolling ten-second window using an atomic Redis operation across API replicas. Return HTTP 429 and retry information when a user reaches the limit.
+- Use a configurable real LLM provider with strict structured output. Treat input as untrusted data. Detect clearly abusive messages, harassment, threats, hate and other disallowed content while allowing cricket banter and disagreement. Account for Hindi, Hinglish, other common Indian languages and transliteration.
+- Reject disallowed messages with HTTP 422. On timeout, provider unavailability or an invalid result, return a temporary service error. Withhold the message from persistence, broadcast and history in both cases. Set timeouts and keep sensitive data out of logs. Deterministic test providers are permitted only in automated tests.
+- Verify approvals, disallowed messages, six attempts across two replicas, prompt injection, literal rendering of HTML and scripts, provider failures, room isolation and real-time delivery. [Implemented contract](API_CONTRACT.md#m5-fan-chat).
+
 ## Open questions and provisional assumptions
 
 | ID | Open input | Working assumption and impact |

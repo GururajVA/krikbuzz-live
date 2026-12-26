@@ -291,10 +291,53 @@ body {
   margin-block: 0.25rem;
 }
 
-.leaderboard-card {
+.leaderboard-card,
+.fan-chat {
   margin: 0;
   padding: clamp(1rem, 3vw, 1.65rem);
   background: var(--chalk);
+}
+
+.fan-chat form {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.75rem;
+}
+
+.fan-chat textarea {
+  width: 100%;
+  border: 1px solid #7f758c;
+  border-radius: 0.45rem;
+  padding: 0.55rem;
+  background: white;
+  font-size: 1rem;
+  resize: vertical;
+}
+
+.chat-compose-actions,
+.chat-messages li > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.7rem;
+}
+
+.chat-messages {
+  margin-block: 0.7rem;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-messages li {
+  padding: 0.55rem 0;
+  border-top: 1px solid #ded8e5;
+  overflow-wrap: anywhere;
+}
+
+.chat-messages p {
+  margin-top: 0.2rem;
+  white-space: pre-wrap;
 }
 
 .leaderboard-card .score-tables {

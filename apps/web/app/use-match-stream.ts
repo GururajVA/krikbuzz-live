@@ -2,9 +2,11 @@
 
 import {
   ballMessageSchema,
+  chatFrameSchema,
   leaderboardMessageSchema,
   predictionSettlementMessageSchema,
   type BallEvent,
+  type ChatMessage,
 } from '@krikbuzz/shared';
 import { useEffect, useState } from 'react';
 import { createStore, useStore } from 'zustand';
@@ -22,11 +24,13 @@ export function useMatchStream(
       status: StreamStatus;
       predictionRevision: number;
       connectionEpoch: number;
+      chat: ChatMessage[];
     }>(() => ({
       ball: snapshot,
       status: 'connecting',
       predictionRevision: 0,
       connectionEpoch: 0,
+      chat: [],
     })),
   );
   const state = useStore(store);
@@ -68,6 +72,8 @@ export function useMatchStream(
       if (url.protocol === 'https:') url.protocol = 'wss:';
       url.searchParams.set('matchId', matchId);
       url.searchParams.set('since', String(store.getState().ball?.seq ?? 0));
+      const lastChat = store.getState().chat.at(-1)?.seq;
+      if (lastChat !== undefined) url.searchParams.set('chatSince', String(lastChat));
 
       try {
         const socket = new WebSocket(url);
@@ -86,6 +92,20 @@ export function useMatchStream(
           try {
             const data: unknown = JSON.parse(String(message.data));
             if (data && typeof data === 'object' && 'type' in data && data.type !== 'ball') {
+              if (data.type === 'chat') {
+                const event = chatFrameSchema.parse(data);
+                const { chat } = store.getState();
+                const previous = chat.at(-1)?.seq;
+                if (
+                  event.matchId !== matchId ||
+                  (previous !== undefined && event.seq > previous + 1)
+                ) {
+                  socket.close();
+                } else if (previous === undefined || event.seq > previous) {
+                  store.setState({ chat: [...chat.slice(-99), event] });
+                }
+                return;
+              }
               const schema =
                 data.type === 'prediction_settlement'
                   ? predictionSettlementMessageSchema

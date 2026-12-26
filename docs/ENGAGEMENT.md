@@ -4,7 +4,7 @@ These are internal workflows. [API contract](API_CONTRACT.md) tracks externally 
 
 ## Queue isolation and durable execution
 
-Create a distinct BullMQ queue and worker pool for commentary, innings summaries, Q&A, chat moderation, settlement and push. Group small pools in one process at low volume if their concurrency and resource budgets stay isolated. Keep simulation and the score relay in independent processes with their own database connections. A score or innings transaction writes the source facts and durable task intent. After commit, the relay leases due work in a short transaction, dispatches outside the transaction and records dispatch progress. A reconciler scans for expired leases and nonterminal database work after service or Redis restart.
+Plan bounded BullMQ workers for commentary, innings summaries, Q&A and push. Chat moderation has its own bounded request path because M5 requires a verdict before writing and an HTTP 422 for rejection. Keep simulation and the score relay in independent processes with their own database connections. A score or innings transaction writes the source facts and durable task intent. After commit, the relay leases due work in a short transaction, dispatches outside the transaction and records dispatch progress. A reconciler scans for expired leases and nonterminal database work after service or Redis restart.
 
 Persist a unique task identity that includes its kind, source ID or snapshot, and policy or prompt version. Reuse an accepted Q&A request's identity across a supported retry. Queue deduplication avoids extra work opportunistically. Database uniqueness and conditional result transitions protect durable effects even when a task is dispatched twice or a provider response arrives after a lease expires. A worker claims a bounded lease, releases its DB connection before the provider call, and commits an output only if its claim or version still applies. Provider calls may repeat after a failure between call and result commit. Count attempts in usage and cap them. [BullMQ idempotent jobs](https://docs.bullmq.io/patterns/idempotent-jobs).
 
@@ -51,23 +51,25 @@ Use deterministic evidence fixtures to test exact values, stale and cross-cycle 
 
 ```mermaid
 flowchart LR
-    A["Authenticated send"] --> B["Validate room and text"]
-    B --> C["Redis shared quota"]
-    C --> D["Commit private pending message and task"]
-    D --> E["Isolated moderation worker"]
-    E --> F{"Validated verdict"}
-    F -->|Approve| G["Commit public sequence and outbox"]
-    F -->|Reject or fail| H["Private state for sender"]
-    G --> I["Redis wake-up and authorized chat history"]
+    A["Bearer token and match lookup"] --> B["Atomic Redis rolling quota"]
+    B -->|Admit| C["Validate text and optional request ID"]
+    B -->|Over limit| R["429 and Retry-After"]
+    C --> D["Bounded Gemini or Groq review"]
+    D -->|Reject| E["422"]
+    D -->|Timeout or failure| F["503"]
+    D -->|Allow| G["PostgreSQL transaction: message and chat head"]
+    G --> H["Redis notification and PostgreSQL catch-up"]
+    H --> I["WebSocket subscribers for this room"]
+    G --> J["Paginated public history"]
 ```
 
-1. Authenticate and authorize posting for the identified room and immutable cycle. Validate length, encoding and displayable plain text. For an authenticated retry handle supplied by the contract, scope the lookup to user, room and original request. Return the existing status only for the same request. Store the accepted body once under its durable identity.
-2. Enforce deployment-wide per-user and per-source limits with atomic Redis token-bucket updates using server-controlled time and expiring keys. Evaluate the actor and network buckets independently so the design can use different Redis slots. Charge admission attempts to limit repeated abuse. Reject when either budget denies. Bounded burst capacity and NAT-aware thresholds are tuning inputs. If Redis cannot enforce the limits, fail chat admission closed and leave scores available. Use per-socket size and request limits before touching Redis.
-3. Commit the message in private pending state and moderation intent together. Pending status is visible to its sender through the approved acknowledgment/status path. The persisted request resolves simultaneous identical retries on different instances. Distinct valid messages are separate writes.
-4. The moderation worker requests a structured allow or reject decision with policy-version and category codes. Enforce deadlines, queue age limits and rejection for invalid, timed-out or unavailable verdicts. A provider failure can leave the message pending during bounded retry, then move it to an honest unavailable status. Pending, rejected and unavailable states never enter a public stream or public history.
-5. For approval, verify and lock the job claim, acquire the cycle's chat stream head and then lock the message row. Check pending status, allocate the next public chat position, commit the approved message and outbox together, then relay. Publication order follows committed approvals, even when model completion order differs from submit order. No score-stream lock is involved. Public reads filter by approval and position. The gateway coalesces Redis notifications and repairs chat history from PostgreSQL.
+1. Authenticate any current account and resolve the stable match room. Each authenticated attempt admitted by the request parser counts. Redis Lua uses `TIME` and a sorted set per user and match to remove entries at least ten seconds old, check the quota and record a unique attempt atomically. A sixth attempt receives 429 with the next eligible time rounded up. An unavailable limiter returns 503.
+2. Trim and validate the body. With an optional UUID, a short Redis lease suppresses simultaneous provider calls for the same sender and room. PostgreSQL uniqueness and a check under the stream lock still prevent duplicate accepted messages if that lease expires or is lost.
+3. Send only the submitted text to the chosen provider in its user role, separately from the fixed moderation policy. The policy distinguishes disagreement and cricket banter from abuse, harassment, threats and hate, and covers Hindi, Hinglish and common Indian languages with transliteration. Adapters request constrained results and Zod validates the final verdict and category together. The API makes one bounded provider attempt per send. The deadline and per-replica concurrency cap bound request duration and provider spend. A known refusal for a documented content-safety block becomes 422. Malformed responses, ambiguous results, capacity exhaustion and provider failures become 503.
+4. Only approval opens a transaction. Lock the room chat head, allocate the next sequence, insert the message and update the head atomically. Publication order follows committed approvals even if requests finish moderation in a different order. Chat keeps its own cursor across match cycles and uses a separate lock from scoring.
+5. Publish an advisory position after commit. Every gateway reads the approved rows from the primary in sequence and independently reconciles active room heads every 350 ms. This covers a lost Redis hint and an API failure after commit. Redis carries no message body. Public history uses keyset pagination; clients merge history, acknowledgements and WebSocket events by sequence. [Chat HTTP and socket contract](API_CONTRACT.md#m5-fan-chat).
 
-Verify simultaneous chat sends across replicas, policy failures, expiry followed by a late approval, conflicting duplicate request handles and per-user shared limits. Check each outcome through sender acknowledgments, public history, reconnect and live delivery. Test outage behavior without spreading rejected or pending content.
+Measure live provider acceptance, language coverage and quotas with the selected deployment model. At local scale, each API replica has 12 concurrent review slots and a five-second default deadline. An installation with more replicas needs a provider quota sized for their aggregate demand. Logs record provider, bounded outcome category, elapsed time and failure class, with submitted text and raw model responses excluded.
 
 ## Push, voice and offline behavior
 

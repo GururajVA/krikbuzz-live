@@ -8,6 +8,7 @@ import {
 } from '@krikbuzz/shared';
 import { Router } from 'express';
 import { authenticate, requireRole } from '../auth/middleware.js';
+import { createChatRouter, type ChatOptions } from '../chat/router.js';
 import { ApiError } from '../http/errors.js';
 import type { Database } from '../platform/database.js';
 import { createPredictionRouter } from '../predictions/router.js';
@@ -40,9 +41,10 @@ async function* ballHistory(database: Database, matchId: string, after: bigint, 
   yield ']}';
 }
 
-export function createMatchesRouter(database: Database, signingSecret: string) {
+export function createMatchesRouter(database: Database, signingSecret: string, chat?: ChatOptions) {
   const router = Router();
   router.use('/matches/:id', createPredictionRouter(database, signingSecret));
+  if (chat) router.use('/matches/:id', createChatRouter(database, signingSecret, chat));
 
   router.get('/matches', async (_request, response) => {
     const records = await database.$transaction(

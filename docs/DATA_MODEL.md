@@ -72,10 +72,9 @@ erDiagram
     USERS ||--o{ PREDICTIONS : submits
     PREDICTIONS ||--o| PREDICTION_SETTLEMENTS : receives
     MATCH_CYCLES ||--|| LEADERBOARD_STATE : versions
-    MATCH_CYCLES ||--|| CHAT_STREAMS : orders
-    MATCH_CYCLES ||--o{ CHAT_MESSAGES : scopes
+    MATCHES ||--o| CHAT_STREAMS : owns
+    CHAT_STREAMS ||--o{ CHAT_MESSAGES : orders
     USERS ||--o{ CHAT_MESSAGES : authors
-    CHAT_MESSAGES ||--o| CHAT_MODERATION_DECISIONS : receives
     MATCH_CYCLES ||--o{ MATCH_QUESTIONS : scopes
     USERS ||--o{ MATCH_QUESTIONS : asks
     USERS ||--o{ PUSH_SUBSCRIPTIONS : owns
@@ -95,7 +94,7 @@ erDiagram
     MATCH_CYCLES ||--o{ OUTBOX_MESSAGES : scopes
 ```
 
-Team membership, delivery participants, chat moderation and job targets also use the scoped keys specified below. The diagram presents the primary ownership paths.
+Team membership, delivery participants, chat request IDs and job targets also use the scoped keys specified below. The diagram presents the primary ownership paths.
 
 ## Fixtures, rosters and innings
 
@@ -135,28 +134,34 @@ Delivery attempt ordinals count every attempt, including wides and no-balls. Tea
 
 M4 assigns a single bucket of `0-5`, `6-10` or `11+` to each prediction, using whole-over team runs including extras. A completed over awards 10 points for an exact pick, 3 for an adjacent pick and 0 otherwise. An incomplete or unplayed over is cancelled. Current-cycle standings rank by points with equal totals sharing rank and UUID ordering within a tie. See [implemented predictions and standings](#implemented-predictions-and-standings).
 
-## Chat, AI and reliable dispatch
+## Implemented fan chat
 
 | Relation | Columns | Keys, validation and indexes |
 | --- | --- | --- |
-| `chat_streams` | `cycle_id uuid`, `current_seq bigint default 0`, `updated_at` | PK and FK to `match_cycles`. Sequence advances on public approval under a stream row lock. |
-| `chat_messages` | `id uuid`, `cycle_id uuid`, `author_id uuid`, `request_id text`, `body text`, `state chat_state`, `created_at`, `resolved_at?`, `public_seq bigint?`, `published_at?` | PK `id`. FKs to `match_cycles` and `users`. Unique `(cycle_id, id)` and `(cycle_id, author_id, request_id)`. Validate bounded nonempty text. Public sequence and publication time exist exactly for an approved message. Partial unique `(cycle_id, public_seq)` on published rows serves ordered replay. States include pending, approved, rejected and unavailable. |
-| `chat_moderation_decisions` | `message_id uuid`, `job_id uuid`, `verdict moderation_verdict`, `reason_code text?`, `policy_version text`, `provider text`, `model text`, `decided_at` | PK and FK `message_id → chat_messages.id`; unique `job_id` FK to `work_jobs`. The completion transaction validates job and message scope, records the approved or rejected verdict and resolves the message. A failure without a verdict keeps the message private. |
+| `chat_streams` | `match_id uuid`, `last_seq bigint default 0` | PK and FK to `matches`. Check requires a nonnegative JS-safe sequence. One row lock serializes approvals for a stable match room across fixture cycles. |
+| `chat_messages` | `match_id uuid`, `seq bigint`, `author_id uuid`, `author_name varchar(100)`, `text text`, `idempotency_key uuid?`, `created_at timestamptz` | PK `(match_id, seq)` serves seek pagination and replay. FKs to `chat_streams` and `users`. Unique `(match_id, author_id, idempotency_key)` for identified retries. Index on `author_id`. Checks enforce sequence range and 1–280 characters. Store the display name at send time. |
+
+The approval transaction inserts a row and advances the head atomically. Redis sends a hint only after commit. The match chat sequence itself provides the durable replay source, so a missed notice is repairable without a chat outbox entry. The tables contain approved messages only. [M5 design](ENGAGEMENT.md#chat-admission-moderation-and-public-ordering).
+
+## Planned AI and reliable dispatch
+
+| Relation | Columns | Keys, validation and indexes |
+| --- | --- | --- |
 | `match_questions` | `id uuid`, `cycle_id uuid`, `user_id uuid`, `request_id text`, `text text`, `created_at` | PK `id`. FKs to cycle and user. Unique `(cycle_id, id)` and `(cycle_id, user_id, request_id)`. Apply bounded input validation and authenticated visibility. Voice-originated queries carry the textual request. Audio storage is outside this design. |
 | `push_subscriptions` | `id uuid`, `user_id uuid`, `endpoint text`, `p256dh bytea`, `auth_secret bytea`, `created_at`, `expires_at?`, `revoked_at?` | PK `id`. FK to user. Unique endpoint and index for active subscriptions by user. Keep subscriber endpoint and key material server-side and redact them from logs. Check current subscription ownership and eligibility before dispatch. |
-| `work_jobs` | `id uuid`, `match_id uuid`, `cycle_id uuid`, `kind job_kind`, `dedupe_key text`, `source_seq bigint?`, `over_id uuid?`, `delivery_id uuid?`, `innings_id uuid?`, `chat_message_id uuid?`, `question_id uuid?`, `push_subscription_id uuid?`, `state job_state`, `attempt_count integer`, `available_at`, `lease_expires_at?`, `lease_token uuid?`, `error_code text?`, `created_at`, `updated_at`, `finished_at?` | PK `id`. FK to `match_cycles(match_id, id)`; optional source FK to `match_events(match_id, seq)`. Scoped target FKs where the target carries `cycle_id`; confirm remaining target and source scope in the creation transaction. Unique `(kind, dedupe_key)`. Validate required target by kind below. Running requires a lease; terminal requires finish time and releases the lease. Index available pending jobs by `(available_at, id)` and running jobs by `(lease_expires_at, id)`. |
+| `work_jobs` | `id uuid`, `match_id uuid`, `cycle_id uuid`, `kind job_kind`, `dedupe_key text`, `source_seq bigint?`, `delivery_id uuid?`, `innings_id uuid?`, `question_id uuid?`, `push_subscription_id uuid?`, `state job_state`, `attempt_count integer`, `available_at`, `lease_expires_at?`, `lease_token uuid?`, `error_code text?`, `created_at`, `updated_at`, `finished_at?` | PK `id`. FK to `match_cycles(match_id, id)` and optional source FK to `match_events(match_id, seq)`. Scoped target FKs where the target carries `cycle_id`. Unique `(kind, dedupe_key)`. Running requires a lease. Terminal requires finish time and releases the lease. Index available pending jobs by `(available_at, id)` and running jobs by `(lease_expires_at, id)`. |
 | `ai_results` | `job_id uuid`, `provider text`, `model text`, `prompt_version text`, `created_at` | PK and FK `job_id → work_jobs.id`. Stores common provenance for validated provider output. Typed artifact rows own their rendered content. Unsupported content or provider failures follow retry or terminal job state. |
 | `commentary` | `delivery_id uuid`, `job_id uuid`, `text text` | PK and FK `delivery_id → deliveries.id`. Unique `job_id` FK to `ai_results`. Validate the job's commentary kind and delivery match in the write transaction. Delivery ID serves commentary lookup. |
 | `innings_summaries` | `innings_id uuid`, `job_id uuid`, `text text` | PK and FK `innings_id → innings.id`. Unique `job_id` FK to `ai_results`. Validate the job's summary kind and innings match and require a completed innings in the write transaction. |
 | `question_answers` | `question_id uuid`, `job_id uuid`, `outcome answer_outcome`, `text text?` | PK and FK `question_id → match_questions.id`. Unique `job_id` FK to `work_jobs`. Validate job kind and question scope. A ready answer requires nonempty text and a validated `ai_results` row. Insufficient evidence has null text and can be decided before a provider call. |
 | `ai_evidence` | `job_id uuid`, `ordinal smallint`, `match_id uuid`, `event_seq bigint`, `fact_path text` | PK `(job_id, ordinal)`. FKs to `ai_results` and `match_events(match_id, seq)`. Positive ordinal. Validate that cited facts belong to the job's match and cycle and are at or before its grounding boundary. Fact paths are scoped identifiers for verified facts. |
-| `outbox_messages` | `id uuid`, `match_id uuid`, `cycle_id uuid`, `destination outbox_destination`, `kind outbox_kind`, `dedupe_key text`, `score_seq bigint?`, `chat_message_id uuid?`, `leaderboard_revision bigint?`, `job_id uuid?`, `available_at`, `attempt_count integer`, `lease_expires_at?`, `lease_token uuid?`, `created_at`, `published_at?` | PK `id`. FKs to `match_cycles(match_id, id)`, and optionally to `match_events(match_id, seq)`, `chat_messages(cycle_id, id)` and `work_jobs`. Enforce exactly the source appropriate to the kind, and validate match/cycle scope when constructing a row. Unique `(destination, dedupe_key)`. Partial index `(available_at, id)` for unpublished rows. Lease fields are paired. Publication time marks acknowledged dispatch for that destination. |
+| `outbox_messages` | `id uuid`, `match_id uuid`, `cycle_id uuid`, `destination outbox_destination`, `kind outbox_kind`, `dedupe_key text`, `score_seq bigint?`, `leaderboard_revision bigint?`, `job_id uuid?`, `available_at`, `attempt_count integer`, `lease_expires_at?`, `lease_token uuid?`, `created_at`, `published_at?` | PK `id`. FKs to `match_cycles(match_id, id)`, and optionally to `match_events(match_id, seq)` or `work_jobs`. Enforce the source appropriate to the kind and its match/cycle scope. Unique `(destination, dedupe_key)`. Partial index `(available_at, id)` for unpublished rows. Lease fields are paired. Publication time marks acknowledged dispatch for that destination. |
 
-Each job kind has one target. Settlement references an over, moderation a chat message, commentary a delivery, summary an innings, Q&A a question, and push a subscription together with a triggering event. Capture a committed `source_seq` for commentary, summary, Q&A and push. Validate the other references are empty or carry explicitly required scope. Unique job keys identify the semantic operation, such as the over to settle or the subscription and triggering event. Queue retry identifiers derive from durable job identity. Persist model outputs and their evidence together. Moderation results use their own verdict table.
+Each job kind has one target. Commentary references a delivery, summary an innings, Q&A a question, and push a subscription together with a triggering event. Capture a committed `source_seq` for commentary, summary, Q&A and push. Validate the other references are empty or carry explicitly required scope. Unique job keys identify the semantic operation, such as the subscription and triggering event. Queue retry identifiers derive from durable job identity. Persist model outputs and their evidence together.
 
-If the approved wire contract supplies a deduplication token for chat or questions, use its validated value to derive the scoped internal `request_id`. Otherwise generate an internal request ID once per incoming request and retain it across transaction and worker retries. Separate submissions without a client token remain separate even when their text matches.
+If the question wire contract supplies a deduplication token, use its validated value to derive the scoped internal `request_id`. Otherwise generate an internal request ID once per incoming request and retain it across transaction and worker retries. Separate submissions without a client token remain separate even when their text matches.
 
-Outbox kinds use one source per delivery channel. A score message references `score_seq`, a public chat message references `chat_message_id`, a ranking notification references `leaderboard_revision`, and job dispatch or AI result readiness references `job_id`. Store matchmaking and result data in source rows. Outbox payloads are internal and serialize only public facts or opaque dispatch references for their destinations.
+Outbox kinds use one source per destination. A score message references `score_seq`, a ranking notification references `leaderboard_revision`, and job dispatch or AI result readiness references `job_id`. Store result data in source rows. Outbox payloads serialize public facts or opaque dispatch references.
 
 ### Internal value domains
 
@@ -164,9 +169,9 @@ Outbox kinds use one source per delivery channel. A score message references `sc
 | --- | --- |
 | Scheduling and result | `match_action` uses `START_CYCLE`, `START_INNINGS`, `DELIVER`. `team_side` uses `HOME`, `AWAY`. `cycle_result` uses `WIN`, `TIE`. `innings_end` uses `BALL_LIMIT`, `ALL_OUT`, `TARGET_REACHED`. |
 | Cricket facts | `delivery_kind` uses `LEGAL`, `WIDE`, `NO_BALL`. `dismissal_kind` uses `BOWLED`, `CAUGHT`, `LBW`, `RUN_OUT`; `batter_end` uses `STRIKER`, `NON_STRIKER`. `match_event_kind` uses `CYCLE_STARTED`, `INNINGS_STARTED`, `DELIVERY_RECORDED`, `INNINGS_ENDED`, `CYCLE_ENDED`. |
-| Prediction and chat | `over_outcome` uses `COMPLETED`, `VOID`. `prediction_bucket` uses `RUNS_0_TO_5`, `RUNS_6_TO_10`, `RUNS_11_TO_15`, `RUNS_16_PLUS`. `settlement_status` uses `SCORED`, `VOID`. `chat_state` uses `PENDING`, `APPROVED`, `REJECTED`, `UNAVAILABLE`; `moderation_verdict` uses `APPROVED`, `REJECTED`. |
-| Work and AI | `job_kind` uses `SETTLE_OVER`, `MODERATE_CHAT`, `GENERATE_COMMENTARY`, `SUMMARIZE_INNINGS`, `ANSWER_QUESTION`, `SEND_PUSH`. `job_state` uses `PENDING`, `RUNNING`, `SUCCEEDED`, `FAILED`; only terminal failure is `FAILED`. `answer_outcome` uses `READY`, `INSUFFICIENT_EVIDENCE`. |
-| Dispatch | `outbox_destination` uses `REDIS_PUBSUB`, `BULLMQ`. `outbox_kind` uses `SCORE_EVENT`, `CHAT_APPROVED`, `LEADERBOARD_CHANGED`, `JOB_READY`, `AI_RESULT_READY`. |
+| Predictions | M4 stores buckets `0-5`, `6-10` and `11+`. Window status tracks open, locked, ready, cancelled and finalized states. |
+| Work and AI | Planned `job_kind` uses `GENERATE_COMMENTARY`, `SUMMARIZE_INNINGS`, `ANSWER_QUESTION`, `SEND_PUSH`. `job_state` uses `PENDING`, `RUNNING`, `SUCCEEDED`, `FAILED`. `answer_outcome` uses `READY`, `INSUFFICIENT_EVIDENCE`. |
+| Dispatch | `outbox_destination` uses `REDIS_PUBSUB`, `BULLMQ`. `outbox_kind` uses `SCORE_EVENT`, `LEADERBOARD_CHANGED`, `JOB_READY`, `AI_RESULT_READY`. |
 
 ## Transaction and locking boundaries
 
@@ -191,7 +196,7 @@ Reserve this transaction for PostgreSQL work. Redis publication and model calls 
 
 ### Moderate, lease and publish
 
-- Submit chat and create moderation work in one transaction. A worker calls the provider outside PostgreSQL. On successful approval, verify and lock the job claim, lock the cycle chat stream, then lock and recheck the pending message. Assign the next contiguous approval sequence, record the verdict and insert its outbox row in one transaction. Rejections resolve privately without locking or advancing the public stream. Identical scoped request retries reuse the message.
+- Authenticate and moderate chat before the write. Lock the stable match's chat head and recheck the optional request ID during approved insertion. Allocate the next contiguous sequence in the same transaction. Approved retries reuse the existing row.
 - Lease due jobs or outbox rows in small batches and commit leases before performing network I/O. Use a token and deadline so expired work is recoverable without allowing an obsolete worker to overwrite a newer result. Workers periodically reconcile unpublished intents and unfinished jobs whose transport entries disappeared. Retried delivery can repeat a notification or provider request, while durable effects and public approvals remain idempotent.
 
 ## Read paths and consistency
@@ -203,7 +208,7 @@ Reserve this transaction for PostgreSQL work. Redis publication and model calls 
 | Historical innings | Resolve by cycle UUID or match and cycle ordinal, then use `(cycle_id, ordinal)` innings key and delivery indexes by innings or over. Paginate with stable ordering for the confirmed contract. |
 | Prediction state and settlement | Read by `(over_id, user_id)`, then the settlement PK. Join through the corresponding terminal over to enforce finality. |
 | Cycle leaderboard | Aggregate committed final scored rows joined through predictions, overs and innings scoped to cycle. Read ranking and revision from the same snapshot. Rank equal totals together, use stable user-ID ordering for display, and keep the same order through pagination. |
-| Chat and user-visible results | Filter public chat history to approved sequence-bearing rows and seek via `(cycle_id, public_seq)`. Read pending or rejected content and private question results only through authorized scopes. |
+| Chat and user-visible results | Seek public approved chat by `(match_id, seq)`. Read private question results only through their authorized scopes. |
 | Dispatch and recovery | Claim due unpublished or pending rows and recently expired leases from partial indexes. Monitor lag and query costs on real populations. Add indexes or introduce a new projection only when measured query cost warrants it. |
 
 ## Migrations, retention and recovery

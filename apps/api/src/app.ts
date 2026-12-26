@@ -60,7 +60,7 @@ export function createApp({
       },
       credentials: true,
       methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      exposedHeaders: ['X-Request-Id'],
+      exposedHeaders: ['X-Request-Id', 'Retry-After'],
     }),
   );
   app.use(express.json({ limit: '32kb' }));

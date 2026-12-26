@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
 import { createAuthRouter } from './auth/router.js';
+import { createModerationProvider, createModerationService } from './chat/moderation.js';
 import { createMatchesRouter } from './matches/router.js';
 import { createDatabase } from './platform/database.js';
 import { readEnvironment } from './platform/env.js';
@@ -18,6 +19,14 @@ async function start(): Promise<void> {
   const redis = createRedisConnection(env.REDIS_URL, 'api', logger);
   const subscriber = createRedisConnection(env.REDIS_URL, 'subscriber', logger);
   const signingSecret = env.JWT_SECRET ?? randomBytes(32).toString('base64url');
+  const provider = createModerationProvider(env);
+  const moderate = createModerationService(
+    provider,
+    logger,
+    env.CHAT_MODERATION_TIMEOUT_MS,
+    env.CHAT_MODERATION_CONCURRENCY,
+  );
+  logger.info({ provider: provider?.name ?? 'unconfigured' }, 'Chat moderation configuration');
   let shuttingDown = false;
 
   const app = createApp({
@@ -29,7 +38,12 @@ async function start(): Promise<void> {
     ),
     isShuttingDown: () => shuttingDown,
     authRouter: await createAuthRouter(db, redis, signingSecret),
-    matchesRouter: createMatchesRouter(db, signingSecret),
+    matchesRouter: createMatchesRouter(db, signingSecret, {
+      redis,
+      prefix: env.REALTIME_CHANNEL_PREFIX,
+      logger,
+      moderate,
+    }),
   });
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, app);
   const gateway = attachScoreGateway(server, {

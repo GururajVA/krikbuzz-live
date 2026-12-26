@@ -73,6 +73,13 @@ services:
       HOST: 0.0.0.0
       PORT: '4000'
       CORS_ORIGINS: 'http://localhost:${KRIKBUZZ_WEB_PORT:-3000},http://127.0.0.1:${KRIKBUZZ_WEB_PORT:-3000}'
+      AI_PROVIDER: ${AI_PROVIDER:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      CHAT_MODERATION_TIMEOUT_MS: ${CHAT_MODERATION_TIMEOUT_MS:-5000}
+      CHAT_MODERATION_CONCURRENCY: ${CHAT_MODERATION_CONCURRENCY:-12}
     depends_on: *backend-dependencies
     init: true
     restart: unless-stopped

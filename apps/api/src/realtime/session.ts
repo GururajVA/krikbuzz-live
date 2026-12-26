@@ -4,8 +4,10 @@ import { MAX_SOCKET_BYTES, RealtimeCapacityError, type Frame } from './pages.js'
 export function createScoreSession(
   socket: WebSocket,
   since: bigint,
+  chatSince: bigint,
   read: (after: bigint, through: bigint) => Promise<Frame[]>,
   readPredictions: (after: bigint, through: bigint) => Promise<Frame[]>,
+  readChat: (after: bigint, through: bigint) => Promise<Frame[]>,
   remove: () => void,
   onReadError: () => void,
   heartbeatMs: number,
@@ -15,6 +17,8 @@ export function createScoreSession(
   let target = since;
   let predictionCursor = 0n;
   let predictionTarget = 0n;
+  let chatCursor = chatSince;
+  let chatTarget = chatSince;
   let replayThrough: bigint | undefined;
   let initialized = false;
   let pumping = false;
@@ -45,17 +49,22 @@ export function createScoreSession(
     pumping = true;
     try {
       while (socket.readyState === WebSocket.OPEN && hasWork()) {
-        const balls = cursor < target;
+        const stream =
+          cursor < target ? 'balls' : predictionCursor < predictionTarget ? 'predictions' : 'chat';
         const through =
           replayThrough !== undefined && cursor < replayThrough ? replayThrough : target;
-        const frames = balls
-          ? await read(cursor, through)
-          : await readPredictions(predictionCursor, predictionTarget);
+        const frames =
+          stream === 'balls'
+            ? await read(cursor, through)
+            : stream === 'predictions'
+              ? await readPredictions(predictionCursor, predictionTarget)
+              : await readChat(chatCursor, chatTarget);
         for (const frame of frames) {
           if (socket.readyState !== WebSocket.OPEN) return;
           await send(frame);
-          if (balls) cursor = frame.seq;
-          else predictionCursor = frame.seq;
+          if (stream === 'balls') cursor = frame.seq;
+          else if (stream === 'predictions') predictionCursor = frame.seq;
+          else chatCursor = frame.seq;
         }
       }
     } catch (error) {
@@ -71,7 +80,7 @@ export function createScoreSession(
   }
 
   function hasWork() {
-    return cursor < target || predictionCursor < predictionTarget;
+    return cursor < target || predictionCursor < predictionTarget || chatCursor < chatTarget;
   }
 
   function wake() {
@@ -92,13 +101,14 @@ export function createScoreSession(
 
   return {
     close,
-    notify(head: bigint, revision: bigint) {
+    notify(head: bigint, revision: bigint, chatHead: bigint) {
       if (head > target) target = head;
       if (revision > predictionTarget) predictionTarget = revision;
+      if (chatHead > chatTarget) chatTarget = chatHead;
       wake();
     },
-    begin(head: bigint, revision: bigint) {
-      if (since > head) {
+    begin(head: bigint, revision: bigint, chatHead: bigint) {
+      if (since > head || chatSince > chatHead) {
         close(1008, 'Cursor ahead of committed match');
         return;
       }
@@ -106,6 +116,7 @@ export function createScoreSession(
       // Send the latest auxiliary revision once on join. The browser also reloads its scoreboard reads.
       predictionCursor = revision > 0n ? revision - 1n : 0n;
       if (revision > predictionTarget) predictionTarget = revision;
+      if (chatHead > chatTarget) chatTarget = chatHead;
       initialized = true;
       if (head > target) target = head;
       wake();

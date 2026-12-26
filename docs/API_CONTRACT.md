@@ -2,7 +2,7 @@
 
 ## Status
 
-The health, authentication, match operations, public WebSocket and M4 prediction and leaderboard operations below are implemented. Remaining contract details are pending. See the [original brief](REQUIREMENTS.md#original-problem-statement).
+The health, authentication, match operations, public WebSocket, prediction, leaderboard and fan chat operations below are implemented. Remaining contract details are pending. See the [original brief](REQUIREMENTS.md#original-problem-statement).
 
 ## Foundation health operations
 
@@ -60,7 +60,24 @@ Validation returns 400, a missing or invalid token returns 401, and an admin rol
 
 `/ws` interleaves independent prediction messages without changing ball `seq`. `prediction_settlement` carries `{type,matchId,revision,cycle,innings,over,status,runs,actualBucket}` for scored or cancelled picks. A scored window also emits `leaderboard_update` with `{type,matchId,revision,cycle}`. Both share the same auxiliary revision and expose aggregate facts only. Consumers refresh the public leaderboard and any authenticated personal picks. On join, the gateway can send the latest auxiliary revision. The `since` cursor remains exclusively for balls.
 
-This inventory defines what to locate in the source specification. Capability names are descriptions of user operations. The source will determine which operations are exposed and how they are transported.
+## M5 fan chat
+
+| Operation | Request and response |
+| --- | --- |
+| `POST /api/matches/:id/chat` | Fan or admin Bearer token and exact JSON `{"text":"..."}`. Text is trimmed and must contain 1–280 Unicode code points. HTTP 201 returns `{"message":{...}}` after the approved row commits. |
+| `GET /api/matches/:id/chat?before=<seq>&limit=<n>` | Public HTTP 200 `{"messages":[...],"nextBefore":null}`, with a numeric `nextBefore` when older entries exist. Both inputs are optional. Defaults to the newest 30 messages and supports 1–100 per page. Each page is in ascending sequence order. Pass the returned cursor as the next exclusive `before` to load older entries. |
+
+A message contains `matchId`, `seq`, `authorName`, `text` and UTC `createdAt`. `seq` identifies one approved message within the stable public match room across fixture cycles. The response excludes email, user ID and moderation internals. Render text and author names as plain text.
+
+An optional UUID `Idempotency-Key` lets a client retry a send safely. An approved retry with the same normalized text returns HTTP 200 and the original message. Reusing the key with different text returns 409 `CHAT_IDEMPOTENCY_CONFLICT`. A duplicate still under review returns 409 `CHAT_REQUEST_IN_PROGRESS` with `Retry-After: 1`. Keys are scoped to the sender and match. Two requests without a key are separate attempts even when their text matches.
+
+Invalid input returns 400, missing or invalid tokens return 401 and unknown rooms return 404. Five authenticated attempts per room are admitted per user in each rolling ten seconds, including rejected text and retries. HTTP 429 `CHAT_RATE_LIMITED` carries `Retry-After` in whole seconds. A known moderation rejection returns HTTP 422 `CHAT_REJECTED`. HTTP 503 `CHAT_MODERATION_UNAVAILABLE` with `Retry-After: 2` covers a missing, timed-out, overloaded or invalid provider and provider failures. Failure to enforce admission in Redis returns 503 `CHAT_ADMISSION_UNAVAILABLE`. Neither kind of failure publishes the submitted text.
+
+The existing match socket also sends `{"type":"chat","matchId":"demo","seq":1,"authorName":"Fan","text":"Great shot","createdAt":"2026-12-25T12:00:00.000Z"}`. Without a chat cursor the socket streams new approved messages from the committed chat head at admission. Append `&chatSince=<last-applied-chat-seq>` to recover older missed chat messages in ascending order. Use `0` to request full chat replay. `since` continues to refer to balls. Clients can combine HTTP history and live chat by message sequence. [Shared chat schemas](../packages/shared/src/chat.ts).
+
+## Remaining contract details
+
+This inventory identifies details that may follow from the source specification.
 
 | Area | Capabilities named or implied by the brief | Exact details needed |
 | --- | --- | --- |
@@ -69,7 +86,7 @@ This inventory defines what to locate in the source specification. Capability na
 | WebSocket updates and recovery | M3 public `/ws` ball stream, ordered replay from `since` and heartbeat | Contract for future protected socket operations and ancillary event streams |
 | Predictions | M4 eligible windows, fan-only submissions and settlement | Additional historical views or tournament policy where prescribed |
 | Leaderboards | M4 current fixture rankings and WebSocket updates | Other scopes or pagination where prescribed |
-| Fan chat | Submit, moderate and display messages | Input and output schemas, moderation states, permitted visibility, history, limits and notification events |
+| Fan chat | M5 submission, moderation, history and live events | Any official extensions to chat policy or presentation |
 | AI commentary and summaries | Receive generated output associated with a delivery or innings | Transport or endpoint, identifiers, pending and failure semantics, output shape, language and freshness |
 | Grounded Q&A | Ask a match question and receive a grounded answer | Request and response schemas, evidence format, insufficient-data behavior, job status or streaming behavior and limits |
 | Push, offline and voice | Subscribe to push and use cached scorecards or voice features where required | Any prescribed subscription and preference endpoints, trigger payloads, cache scope and voice interaction protocol |

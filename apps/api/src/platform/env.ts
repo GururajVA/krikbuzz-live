@@ -39,6 +39,11 @@ const realtimePrefix = z
 const logLevel = z
   .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
   .default('info');
+const optionalSetting = <T>(schema: z.ZodType<T>) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' ? value.trim() || undefined : value),
+    schema.optional(),
+  );
 
 const apiSchema = z
   .object({
@@ -62,6 +67,13 @@ const apiSchema = z
           .filter(Boolean),
       ),
     LOG_LEVEL: logLevel,
+    AI_PROVIDER: optionalSetting(z.enum(['gemini', 'groq'])),
+    GEMINI_MODEL: optionalSetting(z.string().regex(/^[a-zA-Z0-9._-]{1,100}$/)),
+    GEMINI_API_KEY: optionalSetting(z.string().max(1024)),
+    GROQ_MODEL: optionalSetting(z.string().regex(/^[a-zA-Z0-9._/-]{1,100}$/)),
+    GROQ_API_KEY: optionalSetting(z.string().max(1024)),
+    CHAT_MODERATION_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
+    CHAT_MODERATION_CONCURRENCY: positiveInteger(1, 64, 12),
   })
   .superRefine((env, context) => {
     const production = env.NODE_ENV === 'production';

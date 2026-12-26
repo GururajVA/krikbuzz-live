@@ -1,4 +1,5 @@
 import { ballEventSchema, predictionSettlementMessageSchema } from '@krikbuzz/shared';
+import { chatMessageView } from '../chat/store.js';
 import { readDeliveryPage } from '../matches/history.js';
 import type { Database } from '../platform/database.js';
 
@@ -81,6 +82,27 @@ export function createPredictionPageReader(database: Database) {
           }),
         );
       return result;
+    });
+  });
+}
+
+export function createChatPageReader(database: Database) {
+  return cachePages(async (matchId, after, end) => {
+    const rows = await database.chatMessage.findMany({
+      where: { matchId, seq: { gt: after, lte: end } },
+      select: {
+        seq: true,
+        authorName: true,
+        text: true,
+        createdAt: true,
+        stream: { select: { match: { select: { publicId: true } } } },
+      },
+      orderBy: { seq: 'asc' },
+    });
+    if (rows.length !== Number(end - after)) throw new Error('Chat stream has a missing range.');
+    return rows.map((row, index) => {
+      if (row.seq !== after + BigInt(index + 1)) throw new Error('Invalid chat sequence.');
+      return frame(row.seq, { type: 'chat', ...chatMessageView(row.stream.match.publicId, row) });
     });
   });
 }

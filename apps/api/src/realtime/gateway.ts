@@ -6,8 +6,8 @@ import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';
 import type { readDeliveryPage } from '../matches/history.js';
 import type { Database } from '../platform/database.js';
-import { noticeSchema, scoreChannel } from './channels.js';
-import { createPageReader, createPredictionPageReader } from './pages.js';
+import { chatChannel, noticeSchema, scoreChannel } from './channels.js';
+import { createChatPageReader, createPageReader, createPredictionPageReader } from './pages.js';
 import { createScoreSession } from './session.js';
 
 const maxConnections = 5_000;
@@ -19,9 +19,11 @@ type Session = ReturnType<typeof createScoreSession>;
 type Room = {
   id: string;
   channel: string;
+  chatChannel: string;
   sessions: Set<Session>;
   head: bigint;
   revision: bigint;
+  chatHead: bigint;
   ready: Promise<unknown>;
 };
 type GatewayOptions = {
@@ -50,19 +52,22 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
   const upgrading = new Set<Duplex>();
   const page = createPageReader(database, options.readPage);
   const predictions = createPredictionPageReader(database);
+  const chat = createChatPageReader(database);
   let closed = false;
   let reconciling = false;
 
   const headFields = {
     currentEventSeq: true,
     predictionStream: { select: { revision: true } },
+    chatStream: { select: { lastSeq: true } },
   } as const;
 
-  function advance(room: Room, head: bigint, revision: bigint) {
-    if (head <= room.head && revision <= room.revision) return;
+  function advance(room: Room, head: bigint, revision: bigint, chatHead: bigint) {
+    if (head <= room.head && revision <= room.revision && chatHead <= room.chatHead) return;
     if (head > room.head) room.head = head;
     if (revision > room.revision) room.revision = revision;
-    for (const session of room.sessions) session.notify(room.head, room.revision);
+    if (chatHead > room.chatHead) room.chatHead = chatHead;
+    for (const session of room.sessions) session.notify(room.head, room.revision, room.chatHead);
   }
 
   async function reconcile() {
@@ -73,6 +78,7 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
           room,
           previous: room.head,
           revision: room.revision,
+          chatHead: room.chatHead,
         }));
         pending.clear();
         const heads = await database.match.findMany({
@@ -80,14 +86,20 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
           select: { id: true, ...headFields },
         });
         const byId = new Map(heads.map((head) => [head.id, head]));
-        for (const { room, previous, revision } of reads) {
+        for (const { room, previous, revision, chatHead } of reads) {
           if (rooms.get(room.id) !== room) continue;
           const head = byId.get(room.id);
           const predictionRevision = head?.predictionStream?.revision ?? 0n;
-          if (!head || head.currentEventSeq < previous || predictionRevision < revision) {
-            logger.error({ matchId: room.id }, 'Committed score cursor regressed');
-            for (const session of room.sessions) session.close(1011, 'Score history unavailable');
-          } else advance(room, head.currentEventSeq, predictionRevision);
+          const lastChat = head?.chatStream?.lastSeq ?? 0n;
+          if (
+            !head ||
+            head.currentEventSeq < previous ||
+            predictionRevision < revision ||
+            lastChat < chatHead
+          ) {
+            logger.error({ matchId: room.id }, 'Committed match cursor regressed');
+            for (const session of room.sessions) session.close(1011, 'Match history unavailable');
+          } else advance(room, head.currentEventSeq, predictionRevision, lastChat);
         }
       }
     } catch {
@@ -114,11 +126,15 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
     if (!room || message.length > 160) return;
     try {
       const event = noticeSchema.safeParse(JSON.parse(message));
-      if (
-        event.success &&
-        ('seq' in event.data
-          ? BigInt(event.data.seq) > room.head
-          : BigInt(event.data.predictionRevision) > room.revision)
+      if (!event.success) return;
+      const data = event.data;
+      if ('chatSeq' in data) {
+        if (channel === room.chatChannel && BigInt(data.chatSeq) > room.chatHead) refresh([room]);
+      } else if (
+        channel === room.channel &&
+        ('seq' in data
+          ? BigInt(data.seq) > room.head
+          : BigInt(data.predictionRevision) > room.revision)
       )
         refresh([room]);
     } catch {
@@ -133,14 +149,18 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
     const room: Room = {
       id,
       channel,
+      chatChannel: chatChannel(prefix, id),
       head: 0n,
       revision: 0n,
+      chatHead: 0n,
       sessions: new Set(),
       ready: Promise.resolve(),
     };
     rooms.set(id, room);
     channels.set(channel, room);
-    if (subscriber.status === 'ready') room.ready = subscriber.subscribe(channel).catch(ignore);
+    channels.set(room.chatChannel, room);
+    if (subscriber.status === 'ready')
+      room.ready = subscriber.subscribe(channel, room.chatChannel).catch(ignore);
     return room;
   }
 
@@ -154,23 +174,30 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
   async function join(room: Room, session: Session) {
     // Register before subscribing/capturing H. A durable head observed during replay is a bounded suffix buffer.
     room.sessions.add(session);
-    session.notify(room.head, room.revision);
+    session.notify(room.head, room.revision, room.chatHead);
     try {
       await room.ready;
       if (!room.sessions.has(session)) return;
       const previous = room.head;
       const previousRevision = room.revision;
+      const previousChat = room.chatHead;
       const match = await database.match.findUnique({
         where: { id: room.id },
         select: headFields,
       });
       const revision = match?.predictionStream?.revision ?? 0n;
-      if (!match || match.currentEventSeq < previous || revision < previousRevision) {
+      const chatHead = match?.chatStream?.lastSeq ?? 0n;
+      if (
+        !match ||
+        match.currentEventSeq < previous ||
+        revision < previousRevision ||
+        chatHead < previousChat
+      ) {
         session.close(1011, 'Score history unavailable');
         return;
       }
-      session.begin(match.currentEventSeq, revision);
-      advance(room, match.currentEventSeq, revision);
+      session.begin(match.currentEventSeq, revision, chatHead);
+      advance(room, match.currentEventSeq, revision, chatHead);
     } catch {
       session.close(1011, 'Score stream temporarily unavailable');
     }
@@ -189,11 +216,16 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
     if (origin !== undefined && !allowedOrigins.has(origin)) return reject(socket, 403);
     const matchId = matchIdSchema.safeParse(url.searchParams.get('matchId'));
     const since = sequenceQuerySchema.safeParse(url.searchParams.get('since'));
+    const chatSince = sequenceQuerySchema
+      .optional()
+      .safeParse(url.searchParams.get('chatSince') ?? undefined);
     if (
       !matchId.success ||
       !since.success ||
+      !chatSince.success ||
       url.searchParams.getAll('matchId').length !== 1 ||
-      url.searchParams.getAll('since').length !== 1
+      url.searchParams.getAll('since').length !== 1 ||
+      url.searchParams.getAll('chatSince').length > 1
     )
       return reject(socket, 400);
 
@@ -202,7 +234,7 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
     try {
       const match = await database.match.findUnique({
         where: { publicId: matchId.data },
-        select: { id: true },
+        select: { id: true, chatStream: headFields.chatStream },
       });
       if (closed) return reject(socket, 503);
       if (!match) return reject(socket, 404);
@@ -212,16 +244,19 @@ export function attachScoreGateway(server: Server, options: GatewayOptions) {
         const session = createScoreSession(
           client,
           BigInt(since.data),
+          chatSince.data === undefined ? (match.chatStream?.lastSeq ?? 0n) : BigInt(chatSince.data),
           (after, through) => page(room.id, after, through),
           (after, through) => predictions(room.id, after, through),
+          (after, through) => chat(room.id, after, through),
           () => {
             room.sessions.delete(session);
             if (!room.sessions.size) {
               pending.delete(room);
               rooms.delete(room.id);
               channels.delete(room.channel);
+              channels.delete(room.chatChannel);
               if (subscriber.status === 'ready')
-                void subscriber.unsubscribe(room.channel).catch(ignore);
+                void subscriber.unsubscribe(room.channel, room.chatChannel).catch(ignore);
             }
           },
           () => logger.warn({ matchId: room.id }, 'Unable to read or write the score stream'),

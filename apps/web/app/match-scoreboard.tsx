@@ -12,6 +12,7 @@ import {
   type TeamSide,
 } from '@krikbuzz/shared';
 import { useState } from 'react';
+import { FanChat } from './fan-chat';
 import { Leaderboard, PredictionPanel, usePredictionRefresh } from './prediction-panel';
 import { useMatchStream, type StreamStatus } from './use-match-stream';
 
@@ -227,7 +228,7 @@ function Scorecard({ match, status }: { match: MatchFeed; status: StreamStatus }
 }
 
 function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | undefined }) {
-  const { ball, status, predictionRevision, connectionEpoch } = useMatchStream(
+  const { ball, status, predictionRevision, connectionEpoch, chat } = useMatchStream(
     match.id,
     match.latestBall,
     wsOrigin,
@@ -237,6 +238,7 @@ function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | 
     <div className="match-engagement">
       <Scorecard match={{ ...match, latestBall: ball }} status={status} />
       <Leaderboard matchId={match.id} />
+      <FanChat matchId={match.id} live={chat} status={status} connectionEpoch={connectionEpoch} />
     </div>
   );
 }

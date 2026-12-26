@@ -2,7 +2,7 @@
 
 ## Current status
 
-The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication. M2 adds the simulator and scorecards. M3 and G1 add ordered WebSockets and horizontal delivery. M4 implements prediction windows and live standings. Later sections describe planned AI and engagement work. [Progress](PROGRESS.md) records executed verification.
+The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication. M2 adds the simulator and scorecards. M3 and G1 add ordered WebSockets and horizontal delivery. M4 implements prediction windows and live standings. M5 adds real-time moderated fan chat. [Progress](PROGRESS.md) records executed verification.
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
@@ -55,13 +55,25 @@ The API defaults to loopback port 4000 and logs at `info`. Production configurat
 | Browser recovery | `useMatchStream` stores the applied score and cursor together in Zustand, retries with exponential backoff and jitter, and reconnects from that cursor on a gap. A network outage leaves the last score visible. [Stream hook](../apps/web/app/use-match-stream.ts). |
 | Verification harness | `measureDelivery` launches two API processes and the relay, instruments the simulator's commit boundary, and checks complete receipt and order per client. The fault integration suite holds the first replay page and cuts the Redis transport independently of PostgreSQL. [Load harness](../apps/api/test-support/realtime-load.ts), [integration suite](../apps/api/test/realtime.integration.test.ts). |
 
+### M5 fan chat modules
+
+| Module | Responsibility and entry points |
+| --- | --- |
+| HTTP | `createChatRouter` handles authenticated sends and public history. It calls the Redis limiter before moderation and maps rejection to 422. `readChatHistory` reads the newest page or seeks below an exclusive sequence. [Router](../apps/api/src/chat/router.ts), [persistence](../apps/api/src/chat/store.ts). |
+| Redis admission | `attemptChat` implements a Lua sorted-set update with Redis server time. `acquireChatRequest` prevents two replicas from reviewing the same optional request key simultaneously. Lease release compares the owner before deleting. [Admission](../apps/api/src/chat/admission.ts). |
+| Provider | `createModerationProvider` selects an actual Gemini or Groq REST adapter. `createModerationService` validates the verdict, enforces deadlines and concurrency, and converts uncertain outcomes to 503. The provider receives only text plus the system policy. [Moderation](../apps/api/src/chat/moderation.ts). |
+| Ordered delivery | `appendApprovedChat` locks the chat head and commits the row with the new sequence. After commit, Redis hints wake gateways. `createChatPageReader` reads committed pages and verifies contiguity. The room's periodic primary read also advances the chat head when a hint was lost. [Store](../apps/api/src/chat/store.ts), [WS pages](../apps/api/src/realtime/pages.ts), [gateway](../apps/api/src/realtime/gateway.ts). |
+| Browser | `FanChat` merges paginated history, approval acknowledgments and live events by sequence and renders text through React. `useMatchStream` resumes its own chat checkpoint independently of ball position. [Fan chat](../apps/web/app/fan-chat.tsx), [stream hook](../apps/web/app/use-match-stream.ts). |
+
+The LLM call happens before the transaction and holds no database locks. Approval creates one row with the sender's display name, its creation timestamp and the next room sequence. A retry with a UUID reuses the committed row even if its original HTTP response was lost. The Redis lease reduces repeated provider calls. The database unique key and lookup under the chat head lock protect the write even when that lease expires. Because the matched room uses the permanent public match identity, its history continues across demo cycles.
+
 ### Planned domain modules
 
 | Module | Responsibility | Planned operations |
 | --- | --- | --- |
 | Web match centre | Render mobile scorecard and engagement flows with TanStack Query server state and Zustand connection and UI state. | Load the initial scorecard, apply ordered live updates, resume from the last applied cursor, and surface pending, stale or failed views. |
 | Express API and WebSocket gateway | Enforce transport contracts, validate inputs and authorize each protected action or subscription. | Resolve the authenticated identity, read a consistent snapshot, register a subscription, replay missed events and hand off to live updates. |
-| AI and moderation workers | Run bounded Gemini or Groq tasks for moderation, commentary, answers and innings summaries. | Load the source facts, call the provider under task limits, validate evidence and persist the result or failure state. Publish only approved chat. |
+| AI workers | Run bounded Gemini or Groq tasks for commentary, answers and innings summaries. | Load source facts, call the provider under task limits, validate evidence and persist the result or failure state. |
 | Client extensions | Offer required push, offline scorecard and voice flows within browser capabilities. | Manage opt-in push subscriptions, display timestamped public cached scorecards and pass voice input through the supported match Q&A flow. |
 
 ## Request and event flows
@@ -159,7 +171,9 @@ Use fixture, event cursor, prediction window or job identifiers to correlate evi
 | Simulation stalls without viewers or after a restart | Check scheduler health, the next due fixture, the last committed delivery and database connectivity. Verify that the worker starts with the service and reuses the persisted position. Confirm autonomous progress from an external observer. |
 | Scorecard skips, repeats or appears stale | Compare the client's last applied cursor with the gateway replay boundary and database high-water mark. Inspect relay progress, Redis subscriber reconnects and buffer limits. Confirm that scorecard state converges after replay. |
 | A boundary prediction is rejected or a leaderboard entry repeats | Compare the window ID, its first attempted delivery and `locked_at`. Check uniqueness, finalization and the committed revision. |
-| Commentary stalls or chat stays pending | Inspect durable job state, queue depth, evidence validation and provider errors. Check quotas, configured cost limits and bounded retries. Verify that the score continues and pending chat remains private. |
+| Chat returns 503 | For `CHAT_ADMISSION_UNAVAILABLE`, check Redis connectivity on all replicas. For `CHAT_MODERATION_UNAVAILABLE`, check provider selection, private key presence, structured-output support, logs for timeout or saturation, and quota. Use the request ID to correlate HTTP and service logs without copying message contents. Confirm that GET history and score updates still work. |
+| Chat reaches HTTP but misses WebSockets | Compare the room chat head and approved row sequences with the client's `chatSince`. Check the chat channel prefix on each replica and inspect gateway reconciliation. A dropped Redis notice should still be repaired from the primary. |
+| Commentary stalls | Inspect durable job state, queue depth, evidence validation and provider errors. Check quotas, configured cost limits and bounded retries. |
 | A release breaks live connections or appears to lose data | Check external HTTPS and WebSocket access, restarts and migration status. Compare database identity and pre-release records against the deployed service. Use the documented recovery or rollback path after it exists. |
 | A private value appears in output | Isolate the affected path. Review secret injection, response and log redaction, and public repository checks. Rotate any credential that was exposed and verify the corrected path before release. |
 

@@ -2,7 +2,7 @@
 
 Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
-The implementation covers health and readiness, authentication, autonomous T20 scoring, replicated WebSocket delivery, over predictions and live standings. AI, chat and extended fan features remain planned. [Verified implementation status](docs/PROGRESS.md).
+The implementation covers health and readiness, authentication, autonomous T20 scoring, replicated WebSocket delivery, over predictions, live standings and AI-moderated fan chat. Grounded match answers, generated commentary and extended fan features remain planned. [Verified implementation status](docs/PROGRESS.md).
 
 | Design area | Detailed reference |
 | --- | --- |
@@ -78,6 +78,12 @@ One stable match row owns the `demo` stream and next due time. Each cycle owns f
 ## Scaling model
 
 Gateway instances reuse one Redis subscriber each and reconcile all active match heads in one primary query per pass. Socket sessions share immutable encoded delivery pages, with a last-sent cursor and one pending write per socket. Replica affinity is optional. Provision separate budgets for the gateway fleet, PostgreSQL, Redis and background workers. The 100,000-fan model is a sizing estimate and requires staged testing. [Capacity estimates and verification plan](docs/CAPACITY.md).
+
+## Fan chat and moderation
+
+The API authenticates a sender and uses one atomic Redis rolling window per user and match. An approved message is written with its author display name and the next chat sequence in the same short transaction. The transaction locks the room's chat head, independent of the simulator. WebSocket gateways receive the committed chat position through Redis and read approved messages from PostgreSQL. Their periodic primary reads also recover a lost final notice. Clients load older messages with an exclusive sequence cursor and reconnect with a separate chat cursor on the same match socket. [Chat flow](docs/ENGAGEMENT.md#chat-admission-moderation-and-public-ordering).
+
+Gemini and Groq adapters classify plain text with a structured verdict and a deadline before the write starts. Per-instance concurrency limits keep review requests bounded. Provider errors fail chat posting closed and the simulator stays independent. Approved plaintext is rendered through React text nodes. Rejected or unavailable messages never enter the database, Redis channel or WebSocket stream.
 
 ## AI, security and mobile behavior
 

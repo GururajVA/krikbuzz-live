@@ -109,10 +109,18 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - All 43 automated tests passed, comprising 15 unit, 22 integration and 6 browser tests. Verified first-delivery races, extras in actual totals, concurrent settlement, cancellation, duplicate picks, rollover and a real mobile prediction-to-leaderboard flow. Ran the migration on a clean database and on the existing 120-delivery benchmark database. The earlier 120 delivery rows remained present. Formatting, lint, strict type checking, build and Compose validation passed.
 - The full-cadence local regression delivered all 6,000 expected client-ball pairs for sequences 121–240 across two API processes and 50 clients. No missed, duplicate, late or out-of-order balls. Conservative commit-to-receipt p50 was 46.21 ms, p95 71.81 ms, p99 85.94 ms and maximum 132.74 ms. The largest observed interval between new deliveries was 2.017 seconds. This run used local services and real PostgreSQL and Redis.
 
+## M5 implemented and locally verified — Moderated fan chat
+
+- Added authenticated `POST /api/matches/:id/chat`, public paginated history and match-isolated WebSocket messages. An independent PostgreSQL chat sequence orders approved messages across cycles. Optional UUID retry keys deduplicate committed sends across replicas. [Chat contract](API_CONTRACT.md#m5-fan-chat).
+- Redis enforces five attempts per account per match in ten seconds. Gemini and Groq REST adapters request a structured moderation verdict under a deadline and per-replica concurrency cap. A 422 rejection or 503 moderation failure never stores a chat message. The API logs outcomes and latency without text or provider payloads.
+- The new migration applied on a fresh PostgreSQL database with all earlier migrations and the demo seed. Formatting, linting, strict type checks, the production build and Compose config validation passed. All 52 automated tests passed (19 unit, 26 integration and 7 Playwright). Integration verified two real API/WS replicas with PostgreSQL and Redis, including sliding-window expiry, duplicate sends, lost Redis notices and replay. Chromium verified mobile posting, paging and literal rendering of HTML/script text.
+- `pnpm load:ws --clients 50 --balls 30 --max-latency-ms 1000` delivered all 1,500 client-ball pairs at normal cadence across two local API processes. There were zero missed, late, duplicate or out-of-order deliveries. Conservative commit-to-receipt p50 was 45.21 ms, p95 79.67 ms, p99 84.43 ms and maximum 85.94 ms. This measured scoreboard performance after adding chat without concurrent model traffic.
+- Automated tests used deterministic moderation fixtures and adapter HTTP response fixtures. A real provider smoke test remains pending because neither provider's credentials are configured in the verification environment.
+
 ## Pending
 
-- Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions and standings are implemented.
-- Continue with AI, chat and other fan features on their milestone instructions. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
+- Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings and fan chat are implemented.
+- Continue with grounded AI and other fan features on their milestone instructions. Run a real moderation smoke test against the selected provider and repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 

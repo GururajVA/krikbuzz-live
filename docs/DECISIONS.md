@@ -29,6 +29,9 @@ The table records proposed architecture choices under the original brief and off
 | D23 | Bootstrap over HTTP once and keep the score and last-applied cursor together in the browser. | Reconnect resumes the same checkpoint without a later HTTP snapshot overtaking it. A full reload obtains a fresh snapshot. The client reconnects with jitter on gaps or disconnection. |
 | D24 | Open the next window when its predecessor starts and advertise opening-over previews across innings and fixtures. | Fans get time to choose without pausing the simulator. If-Match binds the preview or repeated numeric coordinates to one UUID. The simulator cancels previews for overs that the innings never reaches. |
 | D25 | Settle from durable ready windows and write revisions on a separate match-scoped row. | Repeated workers cannot double-score a pick. Redis can accelerate updates while periodic reconciliation keeps an unannounced settlement recoverable on every gateway. |
+| D26 | Moderate chat synchronously under a hard deadline before persistence. | The sender gets the required 422 or a temporary 503 within the request. This avoids retaining rejected text and keeps provider calls outside the scoring process and database transaction. Per-replica capacity is bounded and the selected provider sees submitted text. |
+| D27 | Use an atomic Redis rolling quota and optional UUID retry key for chat. | Redis server time applies the same five-attempt limit across replicas. A lease limits repeated reviews and a PostgreSQL unique constraint protects committed effects if Redis loses the lease. |
+| D28 | Assign chat an independent sequence scoped to the stable match, with Redis hints and primary reconciliation. | A committed message remains recoverable if the publisher crashes or the final notice is lost. The design reuses active-room reconciliation and saves a second outbox write at the cost of polling active rooms. |
 
 ## Decisions awaiting source or measurements
 

@@ -6,7 +6,7 @@ The foundation uses Next.js and TypeScript for the web shell, Express for the AP
 
 ## Project status
 
-The live demo runs continuous T20 matches between two fictional teams with 22 roster players. The scoreboard streams committed deliveries and recovers missed balls after reconnecting. Fans can predict runs in eligible overs and follow live standings. [Project progress](docs/PROGRESS.md).
+The live demo runs continuous T20 matches between two fictional teams with 22 roster players. The scoreboard streams committed deliveries and recovers missed balls after reconnecting. Fans can predict runs in eligible overs, follow live standings and post in match chat when a moderation provider is configured. [Project progress](docs/PROGRESS.md).
 
 | Directory | Purpose |
 | --- | --- |
@@ -70,6 +70,14 @@ Log in as a fan, choose an eligible over, and predict `0-5`, `6-10` or `11+` run
 
 ## Verification and runtime configuration
 
+### Fan chat setup
+
+Anyone can read match chat. Log in to send a plain-text message of up to 280 characters. After moderation, approved messages appear in live chat and history. Each signed-in user can make up to five attempts per match in ten seconds. The composer reports when to try again.
+
+Set `AI_PROVIDER=gemini` and `GEMINI_API_KEY`, or `AI_PROVIDER=groq` and `GROQ_API_KEY`, in the API's private runtime environment. For local Compose, set them in the ignored root `.env` and pass `--env-file .env` as shown above. Default models are `gemini-2.5-flash-lite` and `openai/gpt-oss-20b`. Overrides in `GEMINI_MODEL` or `GROQ_MODEL` must support the adapter's structured-output settings. Keep keys in the hosting secret store for production. Without a reliable provider, posting returns HTTP 503 and approved history stays available. [Chat contract](docs/API_CONTRACT.md#m5-fan-chat), [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output), [Groq structured output](https://console.groq.com/docs/structured-outputs).
+
+### Automated checks
+
 ```sh
 pnpm format:check
 pnpm lint
@@ -103,7 +111,7 @@ For the host build, supervise `pnpm start`, `pnpm worker:start`, `pnpm simulator
 ```text
 Krikbuzz Live runs simulated T20 matches with live mobile scores, missed-ball recovery, over predictions and standings.
 Built with Next.js, Express, WebSockets, PostgreSQL, Prisma and Redis, with an autonomous simulator and durable scoring.
-Next, add grounded match commentary and moderated fan chat, then verify delivery in the hosted environment.
+Next, verify moderated chat in the hosted environment and add grounded match commentary.
 ```
 
 The candidate should be able to explain each claim in the description and trace the implementation during the AI technical interview. Follow the competition's AI-assisted development and ownership rules. Report contributions and test results accurately.

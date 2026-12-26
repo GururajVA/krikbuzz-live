@@ -5,7 +5,11 @@ import { createServer } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { leaderboardMessageSchema, predictionSettlementMessageSchema } from '@krikbuzz/shared';
+import {
+  chatFrameSchema,
+  leaderboardMessageSchema,
+  predictionSettlementMessageSchema,
+} from '@krikbuzz/shared';
 import WebSocket from 'ws';
 import { seedDemoFixture } from '../prisma/demo-fixture.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
@@ -117,6 +121,7 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
   const socket = new WebSocket(url, { handshakeTimeout: 5_000, ...options });
   const messages: Receipt[] = [];
   const updates: Update[] = [];
+  const chats: ReturnType<typeof chatFrameSchema.parse>[] = [];
   const ready = once(socket, 'open');
   let invalid = 0;
   let code: number | undefined;
@@ -142,6 +147,7 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
         updates.push(predictionSettlementMessageSchema.parse(ball));
       else if (ball.type === 'leaderboard_update')
         updates.push(leaderboardMessageSchema.parse(ball));
+      else if (ball.type === 'chat') chats.push(chatFrameSchema.parse(ball));
       else invalid++;
     } catch {
       invalid++;
@@ -151,6 +157,7 @@ export function collect(url: string, options?: WebSocket.ClientOptions) {
     socket,
     messages,
     updates,
+    chats,
     ready,
     closed,
     get invalid() {
@@ -213,6 +220,8 @@ export async function createTestMatch(database: Database) {
     async remove() {
       await database.$transaction(async (tx) => {
         await removeTestPredictions(tx, [match.id]);
+        await tx.chatMessage.deleteMany({ where: { matchId: match.id } });
+        await tx.chatStream.deleteMany({ where: { matchId: match.id } });
         const cycles = { matchId: match.id };
         await tx.matchEventOutbox.deleteMany({ where: { matchId: match.id } });
         await tx.delivery.deleteMany({ where: { matchId: match.id } });
