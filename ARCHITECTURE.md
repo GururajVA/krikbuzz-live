@@ -87,6 +87,8 @@ Gemini and Groq adapters classify plain text with a structured verdict and a dea
 
 ## AI, security and mobile behavior
 
+The responsive Next.js frontend keeps one socket in a match-scoped layout while navigating between overview, scorecard, predictions, leaderboard, chat and questions. Charts are derived from committed deliveries through the applied score sequence. Browsing older commentary or chat anchors its reading position until the fan returns to the latest item. The browser revalidates the administrator's current role before showing simulation controls. [Frontend modules and browser checks](docs/DEVELOPER_GUIDE.md#m7-frontend-modules).
+
 Delivery insertion creates durable AI jobs in PostgreSQL with a trigger. The separate worker claims due jobs with expiring leases, releases the database before model I/O, and commits fenced results and notification revisions. The simulator and gateways never wait for a provider. Results are keyed by source delivery or innings, so slow work can finish after a later ball or fixture. [Job and replay design](docs/ENGAGEMENT.md#ball-commentary-and-innings-summary).
 
 Ask the Match captures the committed score and aggregates in one repeatable-read transaction. A constrained model plan selects a supported intent, and server functions render the answer from the pinned facts. Commentary and summaries follow the same split between model selection and factual rendering. The renderer never accepts player names, shot descriptions or numbers from a model. [Grounded questions](docs/ENGAGEMENT.md#grounded-question-answering).

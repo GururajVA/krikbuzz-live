@@ -4,25 +4,19 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   leaderboardResponseSchema,
   predictionBucketSchema,
+  predictionPickSchema,
   predictionResponseSchema,
   predictionWindowsResponseSchema,
   type BallEvent,
   type PredictionBucket,
   type PredictionWindowView,
+  type PredictionSettlementMessage,
 } from '@krikbuzz/shared';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { matchEndpoint, requestApi } from './api-client';
 import { useAuth } from './auth/auth-session';
-
-async function requestJson(url: string, options: RequestInit = {}): Promise<unknown> {
-  const response = await fetch(url, { cache: 'no-store', ...options });
-  const data: unknown = await response.json();
-  if (!response.ok) {
-    const parsed = data as { error?: { message?: string } } | null;
-    throw new Error(parsed?.error?.message ?? 'The prediction service is unavailable.');
-  }
-  return data;
-}
+import { PanelSkeleton } from './panel-state';
 
 export function usePredictionRefresh(
   matchId: string,
@@ -43,24 +37,34 @@ export function usePredictionRefresh(
   }, [query, matchId, cycleKey, revision, connectionEpoch]);
 }
 
-export function PredictionPanel({ matchId }: { matchId: string }) {
+function usePredictionWindows(matchId: string, refresh?: number) {
   const session = useAuth((state) => state.session);
-  const query = useQueryClient();
-  const endpoint = `/api/matches/${encodeURIComponent(matchId)}/predictions`;
   const key = ['prediction-windows', matchId, session?.user.id ?? null];
-  const [selected, select] = useState('');
-  const [choice, setChoice] = useState<{ windowId: string; bucket: PredictionBucket }>();
+  const endpoint = `${matchEndpoint(matchId)}/predictions`;
   const windows = useQuery({
     queryKey: key,
     retry: false,
-    queryFn: async ({ signal }) =>
-      predictionWindowsResponseSchema.parse(
-        await requestJson(endpoint, {
-          signal,
-          ...(session ? { headers: { Authorization: `Bearer ${session.token}` } } : {}),
-        }),
-      ),
+    ...(refresh ? { refetchInterval: refresh } : {}),
+    queryFn: ({ signal }) =>
+      requestApi(endpoint, predictionWindowsResponseSchema, {
+        signal,
+        ...(session ? { headers: { Authorization: `Bearer ${session.token}` } } : {}),
+      }),
   });
+  return { session, key, endpoint, windows };
+}
+
+export function PredictionPanel({
+  matchId,
+  settlement,
+}: {
+  matchId: string;
+  settlement?: PredictionSettlementMessage | null;
+}) {
+  const { session, key, endpoint, windows } = usePredictionWindows(matchId);
+  const query = useQueryClient();
+  const [selected, select] = useState('');
+  const [choice, setChoice] = useState<{ windowId: string; bucket: PredictionBucket }>();
   const submit = useMutation({
     mutationFn: async ({
       window,
@@ -70,17 +74,15 @@ export function PredictionPanel({ matchId }: { matchId: string }) {
       bucket: PredictionBucket;
     }) => {
       if (!session) throw new Error('Log in to make a prediction.');
-      return predictionResponseSchema.parse(
-        await requestJson(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${session.token}`,
-            'If-Match': `"${window.id}"`,
-          },
-          body: JSON.stringify({ innings: window.innings, over: window.over, bucket }),
-        }),
-      );
+      return requestApi(endpoint, predictionResponseSchema, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.token}`,
+          'If-Match': `"${window.id}"`,
+        },
+        body: JSON.stringify({ innings: window.innings, over: window.over, bucket }),
+      });
     },
     onSettled: () => {
       void query.invalidateQueries({ queryKey: key });
@@ -99,9 +101,11 @@ export function PredictionPanel({ matchId }: { matchId: string }) {
   }
 
   return (
-    <section className="prediction-card" aria-labelledby="predictions-heading">
-      <h3 id="predictions-heading">Over predictions</h3>
-      {windows.isPending && <p role="status">Checking eligible overs…</p>}
+    <section className="panel prediction-card" aria-labelledby="predictions-heading">
+      <div className="panel-heading">
+        <h2 id="predictions-heading">Over predictions</h2>
+      </div>
+      {windows.isPending && <PanelSkeleton label="Checking eligible overs" />}
       {windows.isError && (
         <p role="alert">
           {windows.error.message}{' '}
@@ -141,14 +145,15 @@ export function PredictionPanel({ matchId }: { matchId: string }) {
             </p>
           )}
           {session?.user.role === 'admin' && <p>Fan accounts can make predictions.</p>}
-          {session?.user.role === 'fan' && !saved && (
+          {!saved && (
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                if (bucket && !submit.isPending) submit.mutate({ window: active, bucket });
+                if (session?.user.role === 'fan' && bucket && !submit.isPending)
+                  submit.mutate({ window: active, bucket });
               }}
             >
-              <fieldset disabled={submit.isPending}>
+              <fieldset disabled={session?.user.role !== 'fan' || submit.isPending}>
                 <legend>Total runs in the over</legend>
                 <div className="prediction-options">
                   {predictionBucketSchema.options.map((option) => (
@@ -161,39 +166,93 @@ export function PredictionPanel({ matchId }: { matchId: string }) {
                         onChange={() => setChoice({ windowId: active.id, bucket: option })}
                       />
                       <span>{option}</span>
+                      <small>runs</small>
                     </label>
                   ))}
                 </div>
               </fieldset>
-              <button type="submit" disabled={!bucket || submit.isPending}>
-                {submit.isPending ? 'Submitting…' : 'Predict'}
-              </button>
+              {session?.user.role === 'fan' && (
+                <button type="submit" disabled={!bucket || submit.isPending}>
+                  {submit.isPending ? 'Submitting…' : 'Predict'}
+                </button>
+              )}
             </form>
           )}
         </>
       )}
       {submit.isError && <p role="alert">{submit.error.message}</p>}
       {submit.isSuccess && <p role="status">Prediction accepted.</p>}
+      {settlement && (
+        <p className="prediction-settlement" role="status">
+          Match {settlement.cycle} · Innings {settlement.innings} · Over {settlement.over}{' '}
+          {settlement.status === 'void' ? 'cancelled' : `settled at ${settlement.runs} runs`}
+        </p>
+      )}
       {!!windows.data?.picks.length && (
         <details className="prediction-history">
           <summary>Your recent predictions</summary>
-          <ul>
-            {windows.data.picks.map((pick) => (
-              <li key={pick.id}>
-                Match {pick.window.cycle} · Innings {pick.window.innings} · Over {pick.window.over}{' '}
-                · {pick.bucket} runs ·{' '}
-                {pick.points !== null
-                  ? `${pick.points} points`
-                  : pick.window.status === 'void' || pick.window.status === 'cancel_pending'
-                    ? 'Cancelled'
-                    : pick.window.status === 'open'
-                      ? 'Submitted'
-                      : 'Locked · awaiting result'}
-              </li>
-            ))}
-          </ul>
+          <PickHistory picks={windows.data.picks} />
         </details>
       )}
+    </section>
+  );
+}
+
+function PickHistory({ picks }: { picks: ReturnType<typeof predictionPickSchema.parse>[] }) {
+  return (
+    <ul className="pick-list">
+      {picks.map((pick) => (
+        <li key={pick.id}>
+          <div>
+            <strong>
+              Innings {pick.window.innings} · Over {pick.window.over}
+            </strong>
+            <small>
+              Match {pick.window.cycle} · {pick.bucket} runs
+            </small>
+          </div>
+          <span data-points={pick.points ?? undefined}>
+            {pick.points !== null
+              ? `${pick.points === 10 ? 'Correct' : pick.points === 3 ? 'Adjacent' : 'Missed'} · ${pick.points} pts`
+              : pick.window.status === 'void' || pick.window.status === 'cancel_pending'
+                ? 'Cancelled'
+                : pick.window.status === 'open'
+                  ? 'Submitted'
+                  : 'Locked · awaiting result'}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function UserPredictionHistory({ matchId }: { matchId: string }) {
+  const { windows } = usePredictionWindows(matchId, 15_000);
+  return (
+    <section className="panel user-history" aria-labelledby="user-prediction-history">
+      <div className="panel-heading">
+        <h2 id="user-prediction-history">Prediction history</h2>
+      </div>
+      {windows.isPending && <PanelSkeleton label="Loading your predictions" />}
+      {windows.isError && (
+        <p role="alert">
+          {windows.error.message}{' '}
+          <button type="button" onClick={() => void windows.refetch()}>
+            Retry
+          </button>
+        </p>
+      )}
+      {windows.isSuccess &&
+        (windows.data.picks.length ? (
+          <PickHistory picks={windows.data.picks} />
+        ) : (
+          <p className="empty-copy">
+            No recent predictions.{' '}
+            <Link href={`/matches/${encodeURIComponent(matchId)}/predictions`}>
+              Make a prediction
+            </Link>
+          </p>
+        ))}
     </section>
   );
 }
@@ -202,16 +261,16 @@ export function Leaderboard({ matchId }: { matchId: string }) {
   const board = useQuery({
     queryKey: ['leaderboard', matchId],
     retry: false,
-    queryFn: async ({ signal }) =>
-      leaderboardResponseSchema.parse(
-        await requestJson(`/api/matches/${encodeURIComponent(matchId)}/leaderboard`, { signal }),
-      ),
+    queryFn: ({ signal }) =>
+      requestApi(`${matchEndpoint(matchId)}/leaderboard`, leaderboardResponseSchema, { signal }),
   });
   return (
-    <section className="prediction-card leaderboard-card" aria-labelledby="leaderboard-heading">
-      <h2 id="leaderboard-heading">Leaderboard</h2>
-      {board.data?.cycle && <p className="prediction-detail">Match {board.data.cycle}</p>}
-      {board.isPending && <p role="status">Loading standings…</p>}
+    <section className="panel leaderboard-card" aria-labelledby="leaderboard-heading">
+      <div className="panel-heading">
+        <h2 id="leaderboard-heading">Leaderboard</h2>
+        {board.data?.cycle && <span>Match {board.data.cycle}</span>}
+      </div>
+      {board.isPending && <PanelSkeleton label="Loading standings" />}
       {board.isError && (
         <p role="alert">
           {board.error.message}{' '}
@@ -222,15 +281,19 @@ export function Leaderboard({ matchId }: { matchId: string }) {
       )}
       {board.isSuccess && !board.data.leaderboard.length && <p>No predictions have settled yet.</p>}
       {!!board.data?.leaderboard.length && (
-        <div className="score-tables">
+        <div className="standings">
           <table aria-label="Prediction standings">
             <thead>
               <tr>
                 <th scope="col">Rank</th>
                 <th scope="col">Fan</th>
                 <th scope="col">Points</th>
-                <th scope="col">Correct / settled</th>
-                <th scope="col">Accuracy</th>
+                <th scope="col">
+                  <abbr title="Correct / settled">C/S</abbr>
+                </th>
+                <th scope="col">
+                  <abbr title="Accuracy">Acc.</abbr>
+                </th>
               </tr>
             </thead>
             <tbody>

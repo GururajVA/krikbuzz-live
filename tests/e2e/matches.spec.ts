@@ -1,26 +1,6 @@
-import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-
-function startMatchProcess(role: 'simulator' | 'relay') {
-  const child = spawn(process.execPath, ['--env-file-if-exists=../../.env', `dist/${role}.js`], {
-    cwd: fileURLToPath(new URL('../../apps/api/', import.meta.url)),
-    env: {
-      ...process.env,
-      LOG_LEVEL: 'error',
-      ...(process.env.TEST_DATABASE_URL ? { DATABASE_URL: process.env.TEST_DATABASE_URL } : {}),
-      ...(process.env.TEST_REDIS_URL ? { REDIS_URL: process.env.TEST_REDIS_URL } : {}),
-    },
-    stdio: ['ignore', 'inherit', 'inherit'],
-  });
-  const exit = once(child, 'exit');
-  return async () => {
-    child.kill();
-    await exit;
-  };
-}
+import { startMatchProcess } from './match-process.js';
 
 test('the mobile scoreboard follows committed deliveries and reconnects from the visible score', async ({
   page,
@@ -35,9 +15,10 @@ test('the mobile scoreboard follows committed deliveries and reconnects from the
     });
     await page.goto('/');
     const scoreboard = page.getByRole('region', { name: 'Live scoreboard' });
+    const scorecard = page.getByRole('region', { name: 'Scorecard', exact: true });
     await expect(scoreboard).toBeVisible({ timeout: 12_000 });
-    await expect(scoreboard.getByRole('table', { name: 'Batting' })).toBeVisible();
-    await expect(scoreboard.getByRole('table', { name: 'Bowling' })).toBeVisible();
+    await expect(scorecard.getByRole('table', { name: 'Batting' })).toBeVisible();
+    await expect(scorecard.getByRole('table', { name: 'Bowling' })).toBeVisible();
     const sequence = async () => Number(await scoreboard.getAttribute('data-sequence'));
     const first = await sequence();
     await expect.poll(sequence, { timeout: 8_000 }).toBeGreaterThan(first);
@@ -46,7 +27,7 @@ test('the mobile scoreboard follows committed deliveries and reconnects from the
     await context.setOffline(true);
     await expect(scoreboard.getByText('Offline · last known score')).toBeVisible();
     const last = await sequence();
-    await expect(scoreboard.getByRole('table', { name: 'Batting' })).toBeVisible();
+    await expect(scorecard.getByRole('table', { name: 'Batting' })).toBeVisible();
     await expect
       .poll(
         async () => {

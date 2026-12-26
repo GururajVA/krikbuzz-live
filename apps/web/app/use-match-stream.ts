@@ -9,11 +9,13 @@ import {
   type BallEvent,
   type ChatMessage,
   type IntelligenceFrame,
+  type PredictionSettlementMessage,
 } from '@krikbuzz/shared';
 import { useEffect, useState } from 'react';
 import { createStore, useStore } from 'zustand';
 
 export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
+const freshScoreMs = 8_000;
 
 export function useMatchStream(
   matchId: string,
@@ -23,16 +25,20 @@ export function useMatchStream(
   const [store] = useState(() =>
     createStore<{
       ball: BallEvent | null;
+      deliveries: BallEvent[];
       status: StreamStatus;
       predictionRevision: number;
+      lastSettlement: PredictionSettlementMessage | null;
       connectionEpoch: number;
       chat: ChatMessage[];
       intelligence: IntelligenceFrame[];
       intelligenceRevision: number | undefined;
     }>(() => ({
       ball: snapshot,
+      deliveries: snapshot ? [snapshot] : [],
       status: 'connecting',
       predictionRevision: 0,
+      lastSettlement: null,
       connectionEpoch: 0,
       chat: [],
       intelligence: [],
@@ -92,7 +98,6 @@ export function useMatchStream(
           if (current !== socket) return;
           lastProgress = performance.now();
           store.setState((state) => ({
-            status: 'live',
             connectionEpoch: state.connectionEpoch + 1,
           }));
         };
@@ -140,7 +145,10 @@ export function useMatchStream(
                 event.matchId === matchId &&
                 event.revision > store.getState().predictionRevision
               ) {
-                store.setState({ predictionRevision: event.revision });
+                store.setState({
+                  predictionRevision: event.revision,
+                  ...(event.type === 'prediction_settlement' ? { lastSettlement: event } : {}),
+                });
               }
               return;
             }
@@ -152,7 +160,12 @@ export function useMatchStream(
             }
             if (ball.seq <= lastApplied) return;
             // The snapshot and cursor become visible together.
-            store.setState({ ball, status: 'live' });
+            const fresh = Date.now() - Date.parse(ball.occurredAt) <= freshScoreMs;
+            store.setState(({ deliveries }) => ({
+              ball,
+              deliveries: [...deliveries.slice(-319), ball],
+              status: fresh ? 'live' : 'reconnecting',
+            }));
             lastProgress = performance.now();
             attempts = 0;
           } catch {
@@ -181,6 +194,13 @@ export function useMatchStream(
     window.addEventListener('offline', offline);
     window.addEventListener('online', online);
     const watchdog = window.setInterval(() => {
+      const state = store.getState();
+      if (
+        state.status === 'live' &&
+        state.ball &&
+        Date.now() - Date.parse(state.ball.occurredAt) > freshScoreMs
+      )
+        status('reconnecting');
       if (current && performance.now() - lastProgress > 12_000) {
         disconnect();
         retry();

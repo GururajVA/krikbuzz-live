@@ -2,7 +2,7 @@
 
 ## Current status
 
-The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication. M2 adds the simulator and scorecards. M3 and G1 add ordered WebSockets and horizontal delivery. M4 implements prediction windows and live standings. M5 adds moderated fan chat. M6 and G2 add commentary, innings highlights and grounded match questions. [Progress](PROGRESS.md) records executed verification.
+The foundation contains a Next.js match centre, an Express API, PostgreSQL through Prisma, Redis and a standalone BullMQ worker. M1 adds authentication. M2 adds the simulator and scorecards. M3 and G1 add ordered WebSockets and horizontal delivery. M4 implements prediction windows and live standings. M5 adds moderated fan chat. M6 and G2 add commentary, innings highlights and grounded match questions. M7 adds the complete responsive match experience and protected admin view. [Progress](PROGRESS.md) records executed verification.
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
@@ -78,6 +78,21 @@ The LLM call happens before the transaction and holds no database locks. Approva
 | Browser and notifications | `MatchIntelligence` keeps the latest result per source ball and identifies scorecard fallback. The gateway reads intelligence revision pages after a Redis notice or primary reconciliation. [Browser panel](../apps/web/app/match-intelligence.tsx), [gateway](../apps/api/src/realtime/gateway.ts). |
 
 For delayed commentary, compare its lease and available time with the backlog log. The score outbox and intelligence queue have independent workers and locks. Check provider configuration, quotas and Redis reservation budgets if fallback persists. Use `pnpm ai:smoke` with a private key for a direct provider check. When the score changes while the API classifies a question, verify the answer against the originally captured head. [Examples](ENGAGEMENT.md#verified-examples).
+
+### M7 frontend modules
+
+| Module | Responsibility and entry points |
+| --- | --- |
+| Navigation and theme | The application shell owns the query cache, keyboard skip link, account navigation and dark/light switch. Only the theme preference persists locally. [Site shell](../apps/web/app/site-shell.tsx). |
+| Match workspace | The per-match route layout holds one socket across the Overview, Scorecard, Predictions, Leaderboard, Fan chat and Ask views. The layout mounts the score and navigation before the chosen panel. Discovery uses the actual match list and local name filtering. [Workspace](../apps/web/app/match-scoreboard.tsx), [discovery](../apps/web/app/matches/page.tsx). |
+| Score and history | `useMatchStream` applies contiguous deliveries and separates connection status from score freshness. A socket opening does not mark the old score live. `useInningsDeliveries` seeks from the innings start, merges HTTP and socket deliveries by sequence, and caps visible state at the applied score. [Stream hook](../apps/web/app/use-match-stream.ts), [history](../apps/web/app/ball-history.ts). |
+| Scorecard and over chart | The selected innings comes from its last committed delivery snapshot. The chart adds all team runs in each over, including wides and no-balls, and displays totals after the selected innings' delivery range is complete. Its tab list supports arrow, Home and End navigation. [Scorecard](../apps/web/app/scorecard-detail.tsx). |
+| Reading position | `useFeedReading` anchors the visible feed while reading older entries. A new-item control resumes newest-first following, and deduplication by delivery or chat sequence preserves ordering. Intelligence revisions can update an existing commentary row. [Feed hook](../apps/web/app/feed-reading.ts), [timeline](../apps/web/app/match-intelligence.tsx), [chat](../apps/web/app/fan-chat.tsx). |
+| Profile and admin | Account displays the retained session and the authenticated prediction history supported by the API. Admin verifies the current PostgreSQL role via `/api/auth/me` before showing controls. The existing simulator route still verifies authorization and decides if a delivery is due. [Profile](../apps/web/app/account/page.tsx), [admin](../apps/web/app/admin/page.tsx). |
+
+The broadcast banner uses the local [stadium WebP](../apps/web/public/match/under-lights.webp). It was generated with the built-in image tool from this prompt.
+
+> Wide photorealistic editorial sports photograph for a fictional T20 cricket match-centre banner. A floodlit cricket oval at blue hour, viewed low from beside the boundary. Silvery-white broadcast floodlights and grandstand silhouettes are concentrated on the right side, with the strip and short green turf visible on the lower right. Left half quiet and very dark with unobtrusive grass and stands, designed to support bright overlaid score text. Unbranded credible cricket stadium details, cinematic documentary exposure, deep charcoal and desaturated emerald, subtle fine photographic grain. Wide landscape, no dramatic gradients, no visible text or letters, no signage, no team logos, no watermark, no UI, no legible faces.
 
 ### Planned domain modules
 

@@ -1,6 +1,10 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { AuthSessionExpiry } from './auth/auth-session';
+import '@fontsource-variable/geist/wght.css';
+import '@fontsource/barlow-condensed/latin-600.css';
+import '@fontsource/barlow-condensed/latin-700.css';
+import { SiteShell } from './site-shell';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -10,10 +14,18 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{if(localStorage.getItem('krikbuzz-theme')==='light')document.documentElement.dataset.theme='light'}catch{}",
+          }}
+        />
+      </head>
       <body>
         <AuthSessionExpiry />
-        {children}
+        <SiteShell>{children}</SiteShell>
       </body>
     </html>
   );

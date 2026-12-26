@@ -35,6 +35,7 @@ The table records proposed architecture choices under the original brief and off
 | D29 | Enqueue commentary and summary identities in PostgreSQL when the delivery is inserted. Claim them from the independent worker under fenced leases. | A commit cannot lose a job when Redis or the worker is unavailable. The trigger adds a local indexed insert to ball persistence, so queue depth and delivery latency remain part of release verification. |
 | D30 | Let the model select a validated intent, emphasis or set of highlight IDs. Render all factual content on the server. | Provider-generated numbers, names and claimed shots cannot enter results. The renderer supports a defined set of questions and limits variation in wording. |
 | D31 | Persist fallback with an explicit source and upgrade it using an auxiliary revision. | Factual content remains available during a provider outage. Stable source IDs let clients merge delayed results, while independent revisions support replay. |
+| D32 | Keep the scoreboard and socket in the match layout and derive the chart from its exact applied delivery range. | Changing views retains the live cursor. The history fetch reads one innings at a time, including extras, and the chart waits for the complete range. A browser clock freshness check keeps replayed or inactive scores from showing a live label. |
 
 ## Decisions awaiting source or measurements
 

@@ -115,6 +115,11 @@ export const ballEventSchema = z.object({
   result: matchResultSchema.nullable(),
 });
 export type BallEvent = z.infer<typeof ballEventSchema>;
+export const ballHistoryResponseSchema = z.strictObject({ balls: z.array(ballEventSchema) });
+export const simulationResponseSchema = z.strictObject({
+  ball: ballEventSchema.nullable(),
+  nextDeliveryAt: z.iso.datetime().nullable(),
+});
 export const ballMessageSchema = ballEventSchema.extend({ type: z.literal('ball') });
 export type BallMessage = z.infer<typeof ballMessageSchema>;
 

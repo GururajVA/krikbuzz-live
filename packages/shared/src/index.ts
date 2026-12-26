@@ -47,6 +47,7 @@ export const publicUserSchema = z.strictObject({
   role: userRoleSchema,
 });
 export type PublicUser = z.infer<typeof publicUserSchema>;
+export const currentUserResponseSchema = z.strictObject({ user: publicUserSchema });
 
 export const authResponseSchema = z.strictObject({
   token: z.string().min(1),

@@ -10,36 +10,14 @@ import {
 } from '@krikbuzz/shared';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { ApiRequestError, matchEndpoint, requestApi } from './api-client';
 import { useAuth } from './auth/auth-session';
+import { useFeedReading } from './feed-reading';
+import { PanelSkeleton } from './panel-state';
 import type { StreamStatus } from './use-match-stream';
 
-class ChatRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly retryAfter: number,
-  ) {
-    super(message);
-  }
-}
-
-async function request(endpoint: string, options?: RequestInit): Promise<unknown> {
-  const response = await fetch(endpoint, { cache: 'no-store', ...options });
-  const result: unknown = await response.json();
-  if (!response.ok) {
-    const data = result as { error?: { message?: string } } | null;
-    const seconds = Number(response.headers.get('Retry-After'));
-    throw new ChatRequestError(
-      data?.error?.message ?? 'Fan chat is temporarily unavailable.',
-      response.status,
-      Number.isFinite(seconds) ? Math.max(0, Math.min(seconds, 60)) : 0,
-    );
-  }
-  return result;
-}
-
 function errorText(error: Error) {
-  return error instanceof ChatRequestError ? error.message : 'Unable to connect to fan chat.';
+  return error instanceof ApiRequestError ? error.message : 'Unable to connect to fan chat.';
 }
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
@@ -57,7 +35,7 @@ export function FanChat({
 }) {
   const session = useAuth((state) => state.session);
   const client = useQueryClient();
-  const endpoint = `/api/matches/${encodeURIComponent(matchId)}/chat`;
+  const endpoint = `${matchEndpoint(matchId)}/chat`;
   const [text, setText] = useState('');
   const [older, setOlder] = useState<{ messages: ChatMessage[]; nextBefore: number | null }>();
   const [cooldown, setCooldown] = useState(0);
@@ -65,14 +43,14 @@ export function FanChat({
 
   const history = useQuery({
     queryKey: ['chat-history', matchId, connectionEpoch],
-    queryFn: async ({ signal }) => chatHistorySchema.parse(await request(endpoint, { signal })),
+    queryFn: ({ signal }) => requestApi(endpoint, chatHistorySchema, { signal }),
     placeholderData: (previous) => previous,
     retry: false,
   });
   const before = older ? older.nextBefore : history.data?.nextBefore;
   const load = useMutation({
     mutationFn: async (cursor: number) =>
-      chatHistorySchema.parse(await request(`${endpoint}?before=${cursor}`)),
+      requestApi(`${endpoint}?before=${cursor}`, chatHistorySchema),
     onSuccess: (page) =>
       setOlder((previous) => ({
         messages: [...(previous?.messages ?? []), ...page.messages],
@@ -81,24 +59,23 @@ export function FanChat({
   });
   const send = useMutation({
     mutationFn: async (payload: { token: string; key: string; text: string }) =>
-      chatResponseSchema.parse(
-        await request(endpoint, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${payload.token}`,
-            'Content-Type': 'application/json',
-            'Idempotency-Key': payload.key,
-          },
-          body: JSON.stringify({ text: payload.text }),
-        }),
-      ),
+      requestApi(endpoint, chatResponseSchema, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${payload.token}`,
+          'Content-Type': 'application/json',
+          'Idempotency-Key': payload.key,
+        },
+        body: JSON.stringify({ text: payload.text }),
+      }),
     onSuccess: () => {
       pendingKey.current = undefined;
       setText('');
       void client.invalidateQueries({ queryKey: ['chat-history', matchId] });
     },
     onError: (error) => {
-      if (error instanceof ChatRequestError && error.retryAfter > 0) setCooldown(error.retryAfter);
+      if (error instanceof ApiRequestError && error.retryAfter > 0)
+        setCooldown(Math.min(error.retryAfter, 60));
     },
   });
 
@@ -118,11 +95,14 @@ export function FanChat({
     if (message.matchId === matchId) unique.set(message.seq, message);
   }
   const messages = [...unique.values()].sort((first, second) => second.seq - first.seq);
+  const reading = useFeedReading(messages);
   const valid = chatRequestSchema.safeParse({ text });
 
   return (
-    <section className="prediction-card fan-chat" aria-labelledby="chat-heading">
-      <h2 id="chat-heading">Fan chat</h2>
+    <section className="panel fan-chat" aria-labelledby="chat-heading">
+      <div className="panel-heading">
+        <h2 id="chat-heading">Fan chat</h2>
+      </div>
       {status === 'offline' && (
         <p role="status">You’re offline. Chat will reconnect when you return.</p>
       )}
@@ -174,7 +154,7 @@ export function FanChat({
           <Link href="/login">Log in</Link> to join the chat.
         </p>
       )}
-      {history.isPending && <p role="status">Loading fan chat…</p>}
+      {history.isPending && <PanelSkeleton label="Loading fan chat" />}
       {history.isError && (
         <p role="alert">
           {errorText(history.error)}{' '}
@@ -184,20 +164,38 @@ export function FanChat({
         </p>
       )}
       {history.isSuccess && !messages.length && <p>No messages yet.</p>}
-      {!!messages.length && (
-        <ol className="chat-messages" aria-label="Messages, newest first">
-          {messages.map((message) => (
-            <li key={message.seq}>
-              <div>
-                <strong>{message.authorName}</strong>
-                <time dateTime={message.createdAt}>
-                  {timeFormat.format(new Date(message.createdAt))}
-                </time>
-              </div>
-              <p>{message.text}</p>
-            </li>
-          ))}
-        </ol>
+      <span className="sr-only" aria-live="polite">
+        {reading.newCount > 0 ? 'New chat messages available.' : ''}
+      </span>
+      {reading.newCount > 0 && (
+        <div className="feed-notice">
+          <button type="button" onClick={reading.follow}>
+            {reading.newCount} new {reading.newCount === 1 ? 'message' : 'messages'} ↑
+          </button>
+        </div>
+      )}
+      {!!reading.visible.length && (
+        <div
+          className="feed-viewport chat-viewport"
+          tabIndex={0}
+          aria-label="Chat history"
+          id={reading.viewportId}
+          onScroll={reading.onScroll}
+        >
+          <ol className="chat-messages" aria-label="Messages, newest first">
+            {reading.visible.map((message) => (
+              <li key={message.seq}>
+                <div>
+                  <strong>{message.authorName}</strong>
+                  <time dateTime={message.createdAt}>
+                    {timeFormat.format(new Date(message.createdAt))}
+                  </time>
+                </div>
+                <p>{message.text}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
       )}
       {typeof before === 'number' && (
         <button type="button" disabled={load.isPending} onClick={() => load.mutate(before)}>

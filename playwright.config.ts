@@ -9,11 +9,18 @@ export default defineConfig({
   testDir: 'tests/e2e',
   ...(workers === undefined ? {} : { workers }),
   use: {
-    ...devices['Pixel 7'],
     baseURL: webOrigin,
     ...(channel ? { channel } : {}),
     trace: 'retain-on-failure',
   },
+  projects: [
+    { name: 'mobile', use: { ...devices['Pixel 7'] } },
+    {
+      name: 'desktop',
+      testMatch: '**/experience.spec.ts',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 960 } },
+    },
+  ],
   webServer: [
     {
       command: 'pnpm --filter @krikbuzz/api start',

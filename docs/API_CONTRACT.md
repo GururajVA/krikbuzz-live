@@ -19,6 +19,7 @@ The Next.js shell uses a same-origin health bridge. It validates the upstream li
 | --- | --- | --- |
 | `POST /api/auth/signup` | `{"email":"...","password":"...","name":"..."}` | HTTP 201 with `{"token":"...","user":{"id":"...","email":"...","name":"...","role":"fan"}}` |
 | `POST /api/auth/login` | `{"email":"...","password":"..."}` | HTTP 200 with `{"token":"...","user":{"id":"...","email":"...","name":"...","role":"fan"}}`. The role can also be `admin`. |
+| `GET /api/auth/me` | Bearer authorization | HTTP 200 with `{"user":{"id":"...","email":"...","name":"...","role":"admin"}}`. The role is read from PostgreSQL and may also be `fan`. Missing or invalid credentials return HTTP 401. |
 
 Emails are trimmed and lowercased. New passwords need at least 12 characters and at most 72 UTF-8 bytes. Signup rejects extra fields and assigns `fan` on the server. Password hashes are excluded from both responses.
 

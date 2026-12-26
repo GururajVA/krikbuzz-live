@@ -58,6 +58,12 @@ pnpm auth:admin
 
 The command is idempotent for an existing admin email and rejects an email assigned to a fan. Set a private `JWT_SECRET` of at least 32 characters for production. Use the same secret across API replicas. Development can generate a temporary key on startup.
 
+## Browse and follow a match
+
+Home opens the featured match. Use **Matches** to discover fixtures, then choose Overview, Scorecard, Predictions, Leaderboard, Fan chat or Ask in the match navigation. The same scoreboard stays connected as you switch views. The theme control switches between dark and light modes and remembers that choice.
+
+Sign in to post chat and view your recent predictions in **Account**. An admin can open **Admin dashboard** after signing in. Its delivery button requests a due delivery through the existing protected simulator route. The scheduler runs on its own.
+
 ## Match feed
 
 `GET /api/matches` returns the current scoreboard for each match. `GET /api/matches/demo/balls?since=0` returns the demo's full committed ball history. Supply the last seen `seq` instead of `0` to recover missed balls. Admins can send `POST /api/matches/demo/simulate` with a Bearer token to attempt the next due delivery. It returns `ball:null` if the slot is already claimed or still waiting. The automatic process uses the same transaction and schedules the next delivery two seconds after the previous attempt. [API contract](docs/API_CONTRACT.md#m2-matches-and-deliveries), [cricket rules](docs/CRICKET_RULES.md).
@@ -119,9 +125,9 @@ For the host build, supervise `pnpm start`, `pnpm worker:start`, `pnpm simulator
 - Submit a description with exactly three lines and no more than 600 characters total. Check this development draft against the deployed release before submitting.
 
 ```text
-Krikbuzz Live runs simulated T20 matches with live mobile scores, missed-ball recovery, over predictions and standings.
+Krikbuzz Live is a T20 match centre with live scorecards, commentary, over predictions, standings and grounded match questions.
 Built with Next.js, Express, WebSockets, PostgreSQL, Prisma and Redis, with an autonomous simulator and durable scoring.
-Next, verify moderated chat in the hosted environment and add grounded match commentary.
+Next, add push notifications, offline scorecards and voice questions, and verify the hosted release.
 ```
 
 The candidate should be able to explain each claim in the description and trace the implementation during the AI technical interview. Follow the competition's AI-assisted development and ownership rules. Report contributions and test results accurately.

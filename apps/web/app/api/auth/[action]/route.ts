@@ -12,12 +12,16 @@ function error(status: number, code: string, message: string) {
   );
 }
 
-export async function POST(request: Request, { params }: { params: Promise<{ action: string }> }) {
+async function forward(request: Request, { params }: { params: Promise<{ action: string }> }) {
   const { action } = await params;
-  if (action !== 'signup' && action !== 'login') {
+  const getUser = request.method === 'GET' && action === 'me';
+  if (!getUser && (request.method !== 'POST' || (action !== 'signup' && action !== 'login'))) {
     return error(404, 'NOT_FOUND', 'Endpoint not found');
   }
-  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
+  if (
+    !getUser &&
+    !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')
+  ) {
     return error(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send a JSON request.');
   }
 
@@ -29,12 +33,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
       const url = new URL(apiOrigin);
       if (['http:', 'https:'].includes(url.protocol) && url.href === `${url.origin}/`) {
         // The fetch client needs a replayable body to receive an upstream 401.
-        const body = await readBoundedBody(request);
-        if (!body) return error(413, 'BODY_TOO_LARGE', 'Request body is too large');
+        const body = getUser ? undefined : await readBoundedBody(request);
+        if (body === null) return error(413, 'BODY_TOO_LARGE', 'Request body is too large');
+        const auth = request.headers.get('authorization');
         const upstream = await fetch(new URL(`/api/auth/${action}`, url), {
-          method: 'POST',
-          body,
-          headers: { 'Content-Type': 'application/json' },
+          method: request.method,
+          ...(body ? { body } : {}),
+          headers: getUser
+            ? auth
+              ? { Authorization: auth }
+              : {}
+            : { 'Content-Type': 'application/json' },
           cache: 'no-store',
           redirect: 'error',
           signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
@@ -55,3 +64,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ act
   }
   return error(503, 'AUTH_UNAVAILABLE', 'Authentication is temporarily unavailable.');
 }
+
+export const GET = forward;
+export const POST = forward;

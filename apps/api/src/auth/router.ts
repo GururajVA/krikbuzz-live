@@ -1,10 +1,15 @@
-import { loginRequestSchema, signupRequestSchema, type AuthResponse } from '@krikbuzz/shared';
+import {
+  currentUserResponseSchema,
+  loginRequestSchema,
+  signupRequestSchema,
+  type AuthResponse,
+} from '@krikbuzz/shared';
 import { Router } from 'express';
 import type { Redis } from 'ioredis';
 import { ApiError } from '../http/errors.js';
 import type { Database } from '../platform/database.js';
 import { createAccounts } from './accounts.js';
-import { signAccessToken } from './middleware.js';
+import { authenticate, signAccessToken } from './middleware.js';
 import { createAuthRateLimiter } from './rate-limit.js';
 
 export async function createAuthRouter(
@@ -16,6 +21,11 @@ export async function createAuthRouter(
   const router = Router();
   const accounts = await createAccounts(database);
   const limit = createAuthRateLimiter(redis, secret, ratePrefix);
+
+  router.get('/auth/me', authenticate(database, secret), (_request, response) => {
+    response.setHeader('Cache-Control', 'no-store');
+    response.json(currentUserResponseSchema.parse({ user: response.locals.authUser }));
+  });
 
   router.post('/auth/signup', async (request, response) => {
     response.setHeader('Cache-Control', 'no-store');

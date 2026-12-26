@@ -1,295 +1,213 @@
 'use client';
 
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import {
-  DEMO_MATCH_PUBLIC_ID,
-  INNINGS_BALL_LIMIT,
-  formatOvers,
-  matchesResponseSchema,
-  runRate,
-  type BallFacts,
-  type MatchFeed,
-  type TeamSide,
-} from '@krikbuzz/shared';
-import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { DEMO_MATCH_PUBLIC_ID, type MatchFeed } from '@krikbuzz/shared';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { useEffect, useRef, useState } from 'react';
+import { matchesQuery } from './api-client';
+import { useInningsDeliveries } from './ball-history';
 import { FanChat } from './fan-chat';
-import { MatchIntelligence } from './match-intelligence';
+import { teamCode, teamName } from './match-display';
+import {
+  AskMatch,
+  CommentaryTimeline,
+  InningsHighlights,
+  useIntelligence,
+} from './match-intelligence';
+import { PanelError, PanelSkeleton } from './panel-state';
 import { Leaderboard, PredictionPanel, usePredictionRefresh } from './prediction-panel';
-import { useMatchStream, type StreamStatus } from './use-match-stream';
+import { AtTheCrease, ScoreHero } from './score-hero';
+import { ScorecardDetail } from './scorecard-detail';
+import { useMatchStream } from './use-match-stream';
 
-const rate = (value: number | null) => (value === null ? '—' : value.toFixed(2));
-
-function deliveryLabel(ball: BallFacts): string {
-  const extras = ball.extras;
-  if (extras.wides) return `${extras.wides}wd`;
-  if (extras.noBalls) return `${ball.runs}nb`;
-  if (extras.byes) return `${extras.byes}b`;
-  if (extras.legByes) return `${extras.legByes}lb`;
-  return ball.runs === 0 ? '·' : String(ball.runs);
-}
-
-const connectionLabel: Record<StreamStatus, string> = {
-  connecting: 'Connecting to live score',
-  live: 'Simulated live',
-  reconnecting: 'Reconnecting to live score',
-  offline: 'Offline · last known score',
-};
-
-function Scorecard({ match, status }: { match: MatchFeed; status: StreamStatus }) {
-  const ball = match.latestBall;
-  const team = (side: TeamSide) =>
-    match.teams.find((candidate) => candidate.side === side)?.name ?? side;
-  if (!ball)
-    return (
-      <div className="score-empty">
-        <h2>{match.teams.map(({ name }) => name).join(' vs ') || 'Demo match'}</h2>
-        <p role="status">
-          {status === 'live' ? 'Waiting for the first delivery.' : connectionLabel[status]}
-        </p>
-        <PredictionPanel matchId={match.id} />
-      </div>
-    );
-
-  const { innings, scorecard, result, firstInnings } = ball;
-  const batting = team(innings.battingSide);
-  const remainingBalls = INNINGS_BALL_LIMIT - innings.legalBalls;
-  const resultText =
-    result?.kind === 'tie'
-      ? 'Match tied'
-      : result
-        ? `${team(result.winner)} won by ${result.margin} ${result.margin === 1 ? result.kind.slice(0, -1) : result.kind}`
-        : null;
-  const batterName = (id: string) =>
-    scorecard.batters.find((batter) => batter.id === id)?.name ?? '';
-  const appeared = new Set(scorecard.partnerships.flatMap(({ batterIds }) => batterIds));
-  const activeBatters = scorecard.batters.filter((batter) => appeared.has(batter.id));
-  const activeBowlers = scorecard.bowlers.filter(
-    (bowler) =>
-      bowler.legalBalls > 0 ||
-      bowler.runs > 0 ||
-      bowler.wickets > 0 ||
-      bowler.id === ball.delivery.bowlerId,
-  );
-  const { wides, noBalls, byes, legByes } = scorecard.extras;
-
-  return (
-    <section aria-label="Live scoreboard" className="scorecard" data-sequence={ball.seq}>
-      <div className="score-heading">
-        <div>
-          <p className="score-status" data-stale={status !== 'live'} role="status">
-            {status === 'live' && result ? 'Match complete' : connectionLabel[status]}
-          </p>
-          <h2>{batting}</h2>
-        </div>
-        <div className="score-total">
-          <strong>
-            {innings.runs}/{innings.wickets}
-          </strong>
-          <span>{innings.overs} overs</span>
-        </div>
-      </div>
-      {firstInnings && (
-        <p className="score-context">
-          {team(firstInnings.battingSide)} {firstInnings.runs}/{firstInnings.wickets} (
-          {firstInnings.overs})
-        </p>
-      )}
-      {resultText && <p className="score-result">{resultText}</p>}
-      {scorecard.target !== null && !result && (
-        <p className="score-result">
-          {batting} need {scorecard.target - innings.runs} from {remainingBalls} balls
-        </p>
-      )}
-      {scorecard.target === null && scorecard.endReason && (
-        <p className="score-result">Innings complete. Chase target {innings.runs + 1}.</p>
-      )}
-      <dl className="score-rates">
-        <div>
-          <dt>Run rate</dt>
-          <dd>{rate(scorecard.currentRunRate)}</dd>
-        </div>
-        {scorecard.target !== null && (
-          <div>
-            <dt>Target</dt>
-            <dd>{scorecard.target}</dd>
-          </div>
-        )}
-        {scorecard.requiredRunRate !== null && (
-          <div>
-            <dt>Required rate</dt>
-            <dd>{rate(scorecard.requiredRunRate)}</dd>
-          </div>
-        )}
-        <div>
-          <dt>Innings</dt>
-          <dd>{innings.number} of 2</dd>
-        </div>
-      </dl>
-
-      <PredictionPanel matchId={match.id} />
-
-      <section aria-label="Recent deliveries" className="score-recent">
-        <h3>Recent deliveries</h3>
-        <ol>
-          {scorecard.recent.map((delivery) => (
-            <li
-              key={delivery.attempt}
-              aria-label={`${delivery.runs} runs${delivery.dismissal ? ', wicket' : ''}${delivery.kind === 'no_ball' ? ', no-ball' : delivery.kind === 'wide' ? ', wide' : ''}`}
-              data-emphasis={
-                delivery.dismissal ? 'wicket' : delivery.boundary ? 'boundary' : undefined
-              }
-            >
-              {delivery.dismissal && delivery.runs > 0
-                ? `${deliveryLabel(delivery)} + W`
-                : delivery.dismissal
-                  ? 'W'
-                  : deliveryLabel(delivery)}
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <div className="score-tables">
-        <table>
-          <caption>Batting</caption>
-          <thead>
-            <tr>
-              <th scope="col">Batter</th>
-              <th scope="col">R</th>
-              <th scope="col">B</th>
-              <th scope="col">4s</th>
-              <th scope="col">6s</th>
-              <th scope="col">SR</th>
-            </tr>
-          </thead>
-          <tbody>
-            {activeBatters.map((batter) => (
-              <tr key={batter.id}>
-                <th scope="row">
-                  {batter.name}
-                  {batter.id === scorecard.strikerId && (
-                    <span title="On strike" aria-label="On strike">
-                      {' '}
-                      *
-                    </span>
-                  )}
-                  {batter.dismissal && <small>{batter.dismissal.replace('_', ' ')}</small>}
-                </th>
-                <td>{batter.runs}</td>
-                <td>{batter.balls}</td>
-                <td>{batter.fours}</td>
-                <td>{batter.sixes}</td>
-                <td>{rate(batter.balls ? (batter.runs * 100) / batter.balls : null)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <table>
-          <caption>Bowling</caption>
-          <thead>
-            <tr>
-              <th scope="col">Bowler</th>
-              <th scope="col">O</th>
-              <th scope="col">R</th>
-              <th scope="col">W</th>
-              <th scope="col">Econ</th>
-            </tr>
-          </thead>
-          <tbody>
-            {activeBowlers.map((bowler) => (
-              <tr key={bowler.id}>
-                <th scope="row">{bowler.name}</th>
-                <td>{formatOvers(bowler.legalBalls)}</td>
-                <td>{bowler.runs}</td>
-                <td>{bowler.wickets}</td>
-                <td>{rate(runRate(bowler.runs, bowler.legalBalls))}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <p className="score-context">
-        Extras {wides + noBalls + byes + legByes} · {wides} wides, {noBalls} no-balls, {byes} byes,{' '}
-        {legByes} leg byes
-      </p>
-      <details className="score-partnerships">
-        <summary>Partnerships</summary>
-        <ul>
-          {scorecard.partnerships.map((partnership) => (
-            <li key={partnership.batterIds.join('/')}>
-              {partnership.batterIds.map(batterName).join(' & ')} · {partnership.runs} runs (
-              {partnership.legalBalls} balls)
-            </li>
-          ))}
-        </ul>
-      </details>
-    </section>
-  );
-}
+export const matchViews = [
+  ['', 'Overview'],
+  ['scorecard', 'Scorecard'],
+  ['predictions', 'Predictions'],
+  ['leaderboard', 'Leaderboard'],
+  ['chat', 'Fan chat'],
+  ['ask', 'Ask'],
+] as const;
 
 function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | undefined }) {
-  const { ball, status, predictionRevision, connectionEpoch, chat, intelligence } = useMatchStream(
-    match.id,
-    match.latestBall,
-    wsOrigin,
-  );
+  const pathname = usePathname();
+  const base = `/matches/${encodeURIComponent(match.id)}`;
+  const view = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1) : '';
+  const {
+    ball,
+    status,
+    deliveries: live,
+    predictionRevision,
+    lastSettlement,
+    connectionEpoch,
+    chat,
+    intelligence,
+  } = useMatchStream(match.id, match.latestBall, wsOrigin);
+  const cycleId = ball?.cycleId ?? match.cycleId;
+  const archive = useInningsDeliveries(match.id, ball, live);
+  const editorial = useIntelligence(match.id, cycleId, intelligence, connectionEpoch);
+  const hero = useRef<HTMLDivElement>(null);
+  const [belowScore, setBelowScore] = useState(false);
   usePredictionRefresh(match.id, ball, predictionRevision, connectionEpoch);
+
+  useEffect(() => {
+    const element = hero.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      setBelowScore(!!entry && !entry.isIntersecting && entry.boundingClientRect.bottom <= 0);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const commentary = (
+    <CommentaryTimeline
+      deliveries={archive.deliveries}
+      cycleId={cycleId}
+      intelligence={editorial}
+      historyPending={archive.history.isLoading}
+      historyFailed={archive.history.isError}
+      retryHistory={() => void archive.history.refetch()}
+    />
+  );
+  const detail = (
+    <ScorecardDetail
+      match={match}
+      ball={ball}
+      deliveries={archive.deliveries}
+      historyFailed={archive.history.isError}
+      retryHistory={() => void archive.history.refetch()}
+    />
+  );
+  const highlights = <InningsHighlights intelligence={editorial} cycleId={cycleId} />;
+  const predict = <PredictionPanel matchId={match.id} settlement={lastSettlement} />;
+  const leaderboard = <Leaderboard matchId={match.id} />;
+  const fanChat = (
+    <FanChat matchId={match.id} live={chat} status={status} connectionEpoch={connectionEpoch} />
+  );
+  const ask = <AskMatch matchId={match.id} ball={ball} status={status} />;
+
   return (
-    <div className="match-engagement">
-      <Scorecard match={{ ...match, latestBall: ball }} status={status} />
-      <Leaderboard matchId={match.id} />
-      <MatchIntelligence
-        matchId={match.id}
-        cycleId={ball?.cycleId ?? match.cycleId}
-        ball={ball}
-        live={intelligence}
-        connectionEpoch={connectionEpoch}
-      />
-      <FanChat matchId={match.id} live={chat} status={status} connectionEpoch={connectionEpoch} />
-    </div>
+    <>
+      <div className="page-heading">
+        <div>
+          <Link className="back-link" href="/matches">
+            All matches <span aria-hidden="true">↗</span>
+          </Link>
+          <h1>Match centre</h1>
+        </div>
+        <span className="match-identifier">
+          <span className="match-id-dot" />
+          {match.id === DEMO_MATCH_PUBLIC_ID ? 'Simulated T20' : `Match ${match.id}`}
+        </span>
+      </div>
+      <div ref={hero}>
+        <ScoreHero match={match} ball={ball} status={status} />
+      </div>
+      <div className="match-navigation">
+        {belowScore && ball && (
+          <div className="compact-score">
+            <strong>
+              {teamCode(teamName(match, ball.innings.battingSide))} {ball.innings.runs}/
+              {ball.innings.wickets}
+            </strong>
+            <span>{ball.innings.overs} ov</span>
+            {status !== 'live' && (
+              <small>{status === 'offline' ? 'Offline' : 'Reconnecting'}</small>
+            )}
+            <button type="button" onClick={() => hero.current?.scrollIntoView({ block: 'start' })}>
+              Score ↑
+            </button>
+          </div>
+        )}
+        <nav aria-label="Match views">
+          {matchViews.map(([key, label]) => (
+            <Link
+              key={key}
+              href={key ? `${base}/${key}` : base}
+              aria-current={view === key ? 'page' : undefined}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+      </div>
+      {view === '' ? (
+        <div className="broadcast-grid">
+          <div className="broadcast-main">
+            <AtTheCrease ball={ball} />
+            {commentary}
+            {detail}
+            {highlights}
+          </div>
+          <aside className="broadcast-rail" aria-label="Match engagement">
+            {predict}
+            {leaderboard}
+            {fanChat}
+            {ask}
+          </aside>
+        </div>
+      ) : view === 'scorecard' ? (
+        <div className="broadcast-grid">
+          <div className="broadcast-main">
+            {detail}
+            {highlights}
+          </div>
+          <aside className="broadcast-rail" aria-label="Match activity">
+            <AtTheCrease ball={ball} />
+            {commentary}
+          </aside>
+        </div>
+      ) : view === 'predictions' ? (
+        <div className="broadcast-grid equal">
+          <div className="broadcast-main">{predict}</div>
+          <aside className="broadcast-rail" aria-label="Standings">
+            {leaderboard}
+          </aside>
+        </div>
+      ) : (
+        <div className="broadcast-grid">
+          <div className="broadcast-main">
+            {view === 'chat' ? fanChat : view === 'ask' ? ask : leaderboard}
+          </div>
+          <aside className="broadcast-rail" aria-label="Match activity">
+            {view === 'leaderboard' ? predict : commentary}
+          </aside>
+        </div>
+      )}
+    </>
   );
 }
 
-function MatchFeedContent({ wsOrigin }: { wsOrigin?: string | undefined }) {
-  const query = useQuery({
-    queryKey: ['matches'],
-    queryFn: async ({ signal }) => {
-      const response = await fetch('/api/matches', { cache: 'no-store', signal });
-      if (!response.ok) throw new Error('Unable to refresh the score.');
-      return matchesResponseSchema.parse(await response.json());
-    },
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    networkMode: 'always',
-  });
-  const match = query.data?.matches.find(({ id }) => id === DEMO_MATCH_PUBLIC_ID);
-  if (query.isPending)
+export function MatchScoreboard({ id, wsOrigin }: { id?: string; wsOrigin?: string | undefined }) {
+  const query = useQuery({ ...matchesQuery, refetchOnWindowFocus: false, networkMode: 'always' });
+  const matches = query.data?.matches ?? [];
+  const match = id
+    ? matches.find((item) => item.id === id)
+    : (matches.find((item) => item.id === DEMO_MATCH_PUBLIC_ID) ?? matches[0]);
+  if (!match)
     return (
-      <p className="score-empty" role="status">
-        Loading match score…
-      </p>
-    );
-  if (query.isError && !match)
-    return (
-      <div className="score-empty">
-        <p role="alert">The score feed is unavailable.</p>
-        <button className="recheck-button" type="button" onClick={() => void query.refetch()}>
-          Retry score
-        </button>
+      <div className="page-width">
+        <div className="page-heading">
+          <h1>Match centre</h1>
+        </div>
+        {query.isPending ? (
+          <div className="panel">
+            <PanelSkeleton label="Loading match score" rows={5} />
+          </div>
+        ) : query.isError ? (
+          <PanelError message="The score feed is unavailable." retry={() => void query.refetch()} />
+        ) : (
+          <p className="panel empty-copy">
+            No match is available here. <Link href="/matches">Browse matches</Link>
+          </p>
+        )}
       </div>
     );
-  if (!match) return <p className="score-empty">No demo match is available yet.</p>;
-
-  return <LiveMatch key={match.id} match={match} wsOrigin={wsOrigin} />;
-}
-
-export function MatchScoreboard({ wsOrigin }: { wsOrigin?: string | undefined }) {
-  const [queryClient] = useState(() => new QueryClient());
   return (
-    <QueryClientProvider client={queryClient}>
-      <MatchFeedContent wsOrigin={wsOrigin} />
-    </QueryClientProvider>
+    <div className="page-width">
+      <LiveMatch key={match.id} match={match} wsOrigin={wsOrigin} />
+    </div>
   );
 }

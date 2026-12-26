@@ -125,6 +125,13 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - The 30-ball local run at normal cadence delivered all 1,500 client-ball pairs to 50 clients across two replicas. Conservative commit-to-receipt p50 was 57.41 ms, p95 104.30 ms, p99 126.71 ms and maximum 132.52 ms. There were zero missed, late, duplicate or out-of-order balls. This benchmark measured the score path with durable job creation. The separate failure test exercised stalled AI requests.
 - `pnpm ai:smoke` exited with code 2 because no live provider key was configured. The live provider result remains unverified. The automated suites used test fixtures only.
 
+## M7 implemented and locally verified — Complete responsive match centre
+
+- Replaced the original single-page panel stack with a broadcast scoreboard and responsive two-column match workspace. Added fixture discovery, dedicated match views, dark and light themes, account prediction history and a protected simulator dashboard. The original write operations and server authorization stay in place.
+- The match layout retains one score connection between views. Scorecard tables and the over chart read stored deliveries. Commentary and chat preserve scroll position with a separate new-item control. The browser distinguishes replay and offline snapshots from a fresh live score.
+- Reviewed mobile and desktop Chromium renders. Tightened the mobile ball-position column, aligned the standings headers and preserved the previous offline/reconnect assertions against the new scorecard structure. [Frontend walkthrough](DEVELOPER_GUIDE.md#m7-frontend-modules).
+- All 62 automated tests passed (19 unit, 31 integration and 12 Playwright). Browser projects used Pixel 7 emulation and 1440×960 desktop Chromium. They exercised real fixture discovery, the sticky score jump, commentary reading position, theme changes, Ask the Match, offline recovery, prediction settlement and the guarded admin command. The production build, lint, strict types and frozen lockfile check passed.
+
 ## Pending
 
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
