@@ -1,0 +1,103 @@
+:root {
+  color-scheme: dark;
+  font:
+    1rem system-ui,
+    sans-serif;
+  background: #101311;
+  color: #f0f4ef;
+}
+body {
+  margin: 0;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem max(1rem, calc((100vw - 68rem) / 2));
+  border-bottom: 1px solid #333d36;
+  font-weight: 750;
+}
+main {
+  width: min(100% - 2rem, 66rem);
+  margin: 1.6rem auto;
+}
+.status {
+  color: #f3dbaa;
+  margin-bottom: 0.5rem;
+  font-weight: 700;
+}
+h1 {
+  font-size: clamp(1.8rem, 5vw, 2.5rem);
+  line-height: 1.05;
+  margin: 0 0 1rem;
+}
+h2 {
+  font-size: 1.17rem;
+  margin-top: 0;
+}
+p {
+  color: #b6c6bc;
+}
+section {
+  padding: clamp(0.65rem, 4vw, 1.25rem);
+  border: 1px solid #333d36;
+  background: #171c19;
+  border-radius: 0.5rem;
+}
+#totals p {
+  color: #f0f4ef;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.36rem;
+  font-weight: 750;
+  margin-block: 0.2rem;
+  overflow-wrap: anywhere;
+}
+#tables {
+  display: grid;
+  gap: 1rem;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+  font-size: 0.81rem;
+  font-variant-numeric: tabular-nums;
+}
+table caption {
+  text-align: left;
+  font-size: 1rem;
+  font-weight: 750;
+  padding-bottom: 0.3rem;
+}
+th,
+td {
+  padding: 0.4rem 0.15rem;
+  text-align: right;
+  border-top: 1px solid #333d36;
+  overflow-wrap: anywhere;
+}
+th:first-child {
+  text-align: left;
+  width: 45%;
+}
+button {
+  margin-top: 0.9rem;
+  min-height: 2.75rem;
+  border: 1px solid #70e4a4;
+  background: #54d894;
+  color: #0b2618;
+  border-radius: 0.35rem;
+  padding: 0.4rem 0.8rem;
+  font:
+    700 0.9rem system-ui,
+    sans-serif;
+}
+:focus-visible {
+  outline: 2px solid #83ecc0;
+  outline-offset: 4px;
+}
+@media (min-width: 48rem) {
+  #tables {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

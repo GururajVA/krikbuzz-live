@@ -42,6 +42,25 @@ The [M3 migration](../apps/api/prisma/migrations/20261225030000_realtime_relay/m
 
 The simulator updates a window while holding the match lock. Submission takes `FOR SHARE` on the window and inserts under its user uniqueness key. A settler claims one ready row using `FOR UPDATE SKIP LOCKED`. It inserts points, changes window finality and increments the auxiliary revision in a single transaction. The settler updates the independent stream row and leaves the simulator's match lock free. The rankings query aggregates only settled rows for the current cycle in a repeatable-read snapshot. [Migration](../apps/api/prisma/migrations/20261225040000_predictions/migration.sql), [settlement transaction](../apps/api/src/predictions/settlement.ts).
 
+## Implemented wicket notifications
+
+```mermaid
+erDiagram
+    USERS ||--o{ PUSH_SUBSCRIPTIONS : owns
+    MATCHES ||--o{ PUSH_SUBSCRIPTIONS : followed_by
+    DELIVERIES ||--o| PUSH_WICKETS : queues
+    PUSH_WICKETS ||--o{ PUSH_ATTEMPTS : expands
+    PUSH_SUBSCRIPTIONS ||--o{ PUSH_ATTEMPTS : receives
+```
+
+| Relation | Keys and indexing |
+| --- | --- |
+| `push_subscriptions` | UUID primary key, FK to user and match, unique `(user_id, device_id)` and unique endpoint. Stores private browser subscription material, preference, activation time and optional expiration time. Partial indexes cover enabled match/device scans and expiry. |
+| `push_wickets` | Primary and foreign key `(match_id, seq)` referring to the committed delivery. Records queue time, expansion cursor and completion time. A time index covers retention and a partial index covers pending expansion. |
+| `push_attempts` | Primary key `(match_id, seq, subscription_id)` with foreign keys to the event and recipient. Stores retry timing, count, fenced claim and final outcome. A partial due index covers pending attempts. |
+
+The scoring transaction inserts the wicket identity via a trigger. Each worker inserts attempt identities and advances its expansion cursor in one transaction. Provider calls run after the lease commits. Removing a subscription or purging a finished event also removes its attempts. Original deliveries stay in PostgreSQL. [Migration](../apps/api/prisma/migrations/20261226100000_wicket_push/migration.sql).
+
 ## Identity, time and scope
 
 - `matches` is the stable aggregate. The seeded row has public ID `demo`. Its internal UUID and public sequence survive fixture rollover. Each match cycle has a new globally unique UUID and an immutable, per-match ordinal. Each innings has its own globally unique UUID. Historical reads and writes that target a specific fixture use its cycle identity, so a stale action cannot affect the next fixture.

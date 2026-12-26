@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-Krikbuzz Live is a mobile-first cricket match centre in development. It is designed for always-live simulated matches, ball-by-ball scorecards, WebSocket updates with missed-event recovery, over predictions, and live leaderboards. Its scope also includes AI-moderated chat, grounded match Q&A, AI commentary and innings summaries, push notifications, offline scorecards, and voice interaction.
+Krikbuzz Live is a mobile-first cricket match centre for continuous simulated T20 fixtures. Follow the ball-by-ball scorecard, make over predictions, check the standings and ask questions about the match. The match centre also supports wicket alerts, an offline scorecard and voice questions on compatible browsers.
 
 The foundation uses Next.js and TypeScript for the web shell, Express for the API, PostgreSQL with Prisma for durable fixture and roster data, and Redis and BullMQ for background work. Docker Compose provisions the local stack, and GitHub Actions defines repeatable builds and checks.
 
@@ -112,6 +112,16 @@ Ask the Match uses the latest committed score at the start of the request. Try �
 
 With a private provider key set, run `pnpm ai:smoke` to exercise real commentary, summary and question plans using synthetic match facts. Regular CI uses deterministic fixtures and never needs a provider key.
 
+## Wicket alerts, offline scorecards and voice
+
+To enable wicket alerts, run `pnpm --filter @krikbuzz/api exec web-push generate-vapid-keys` once in a private terminal. Store the pair as `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` and set `VAPID_SUBJECT` to a maintained `mailto:` address or HTTPS contact URL. Configure the same values on the API and worker, apply `pnpm db:deploy`, and restart both processes. Keep the private key in the host's secret store and retain the pair across deployments. If keys change, devices must subscribe again. Keep the worker running for unattended delivery. [Web Push library configuration](https://github.com/web-push-libs/web-push#command-line).
+
+Sign in and select **Enable wicket alerts** from a match overview. You can pause alerts, resume them or remove the subscription from the same device. Each browser profile follows one match for notifications. Use HTTPS in production and grant notification permission from the browser prompt. On supported iPhones and iPads, first add the app to the Home Screen and open it from there. [PushManager permissions](https://developer.mozilla.org/en-US/docs/Web/API/PushManager/subscribe) · [WebKit Home Screen Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
+
+Open a match online to save its last applied public scorecard on the device. Reopening the match offline shows its stored score and timestamp, and the app resumes from the saved delivery when it reconnects. Where the browser offers installation, use **Install app** or its own installation menu. [Browser installation requirements](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable).
+
+In **Ask**, select **Use microphone** to dictate a question when the browser supports speech recognition. Edit the transcript and submit it normally. **Read answer aloud** uses browser speech synthesis where available. Browser recognition may send audio to the browser vendor and may require a network connection. The app submits the question text through the same grounded endpoint. [Speech recognition compatibility](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) · [Verification scope](docs/TEST_MATRIX.md#bonus-verification).
+
 ## Deploy the application
 
 Provision persistent PostgreSQL and Redis on the hosting platform. Build the workspace with `pnpm install --frozen-lockfile` and `pnpm build`, or build the `web`, `api`, `worker`, `simulator`, `relay` and `db-tools` targets from the [Dockerfile](infrastructure/Dockerfile). Run `pnpm db:deploy` against the hosted database before starting the application. Run `pnpm db:seed` to provision the demo fixture on a fresh database. The seed can be rerun.
@@ -127,7 +137,7 @@ For the host build, supervise `pnpm start`, `pnpm worker:start`, `pnpm simulator
 ```text
 Krikbuzz Live is a T20 match centre with live scorecards, commentary, over predictions, standings and grounded match questions.
 Built with Next.js, Express, WebSockets, PostgreSQL, Prisma and Redis, with an autonomous simulator and durable scoring.
-Next, add push notifications, offline scorecards and voice questions, and verify the hosted release.
+Next, qualify hosted delivery under load and verify device-specific wicket alerts and voice support.
 ```
 
 The candidate should be able to explain each claim in the description and trace the implementation during the AI technical interview. Follow the competition's AI-assisted development and ownership rules. Report contributions and test results accurately.

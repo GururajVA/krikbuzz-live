@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AuthLinks, useAuth } from './auth/auth-session';
+import { PwaSupport } from './pwa';
 
 const themeEvent = 'krikbuzz:theme';
 const displayTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
@@ -78,6 +79,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
       <main id="main-content" tabIndex={-1} className="site-content">
         {children}
       </main>
+      <PwaSupport />
     </QueryClientProvider>
   );
 }

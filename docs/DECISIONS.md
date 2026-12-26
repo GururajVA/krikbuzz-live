@@ -36,6 +36,9 @@ The table records proposed architecture choices under the original brief and off
 | D30 | Let the model select a validated intent, emphasis or set of highlight IDs. Render all factual content on the server. | Provider-generated numbers, names and claimed shots cannot enter results. The renderer supports a defined set of questions and limits variation in wording. |
 | D31 | Persist fallback with an explicit source and upgrade it using an auxiliary revision. | Factual content remains available during a provider outage. Stable source IDs let clients merge delayed results, while independent revisions support replay. |
 | D32 | Keep the scoreboard and socket in the match layout and derive the chart from its exact applied delivery range. | Changing views retains the live cursor. The history fetch reads one innings at a time, including extras, and the chart waits for the complete range. A browser clock freshness check keeps replayed or inactive scores from showing a live label. |
+| D33 | Queue wicket notifications in PostgreSQL and send outside the delivery transaction. | Retries resolve to one attempt identity per device and wicket. Provider limits and network stalls have no effect on scoring. Short freshness and daily retention bound useful work during outages. |
+| D34 | Cache a fixed offline shell and up to six validated public scorecards with their replay cursors. | Offline use needs a previous online visit. Cache updates preserve the last applied score and the match reuses ordered replay when the connection returns. |
+| D35 | Use browser speech recognition and optional browser synthesis for Ask. | The browser manages permissions and recognition support. The user can edit the transcript and submit through the existing grounded endpoint. |
 
 ## Decisions awaiting source or measurements
 
@@ -45,7 +48,7 @@ The table records proposed architecture choices under the original brief and off
 | Cricket semantics | Exact fixture input, cadence and any required exceptions to the simplified T20 design | Full cricket and simulator requirements where prescribed |
 | Engagement | Official overrides to the proposed prediction and leaderboard policy, public and authenticated permissions, chat policy and AI output expectations | Full requirements and rubric |
 | Reliability targets | Evaluator fixtures and wire protocol, production retention beyond evaluation, measured gateway density and deployment topology | Exact contract and later load measurements. The 50-client delivery and exact replay targets are fixed. |
-| Extended features | Push triggers and permissions, offline retention depths, voice scope and supported devices | Feature specification and scoring categories |
+| Extended features | Hosted push delivery, notification click-through and recognition coverage across supported devices | Production VAPID configuration, public HTTPS origin and physical-device verification |
 | CI/CD | Eligible public repository, externally hosted deployment target, release workflow and evaluation-period operating budget | Authentic GitHub metadata and organizer time zone, qualified hosting plan, target credentials and authorized deployment scope |
 | Submission | Final description, disclosures and candidate walkthrough | Verified release behavior and genuine project history, full rules for AI assistance and project ownership |
 

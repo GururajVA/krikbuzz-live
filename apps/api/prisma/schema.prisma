@@ -24,14 +24,15 @@ enum UserRole {
 }
 
 model User {
-  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  email        String        @unique @db.VarChar(254)
-  name         String        @db.VarChar(100)
-  passwordHash String        @map("password_hash")
-  role         UserRole      @default(fan)
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  predictions  Prediction[]
-  chatMessages ChatMessage[]
+  id                String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email             String             @unique @db.VarChar(254)
+  name              String             @db.VarChar(100)
+  passwordHash      String             @map("password_hash")
+  role              UserRole           @default(fan)
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  predictions       Prediction[]
+  chatMessages      ChatMessage[]
+  pushSubscriptions PushSubscription[]
 
   @@map("users")
 }
@@ -49,6 +50,7 @@ model Match {
   predictionStream   PredictionStream?
   chatStream         ChatStream?
   intelligenceStream IntelligenceStream?
+  pushSubscriptions  PushSubscription[]
 
   @@map("matches")
 }
@@ -190,6 +192,7 @@ model Delivery {
   fielder          CyclePlayer?      @relation("Fielder", fields: [cycleId, fielderId], references: [cycleId, playerId], onDelete: Restrict, onUpdate: Restrict)
   outbox           MatchEventOutbox?
   intelligenceJobs IntelligenceJob[]
+  pushWicket       PushWicket?
 
   @@id([matchId, seq])
   @@unique([inningsId, attempt])
@@ -345,4 +348,53 @@ model IntelligenceUpdate {
 
   @@id([matchId, revision])
   @@map("intelligence_updates")
+}
+
+model PushSubscription {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  matchId   String        @map("match_id") @db.Uuid
+  deviceId  String        @map("device_id") @db.Uuid
+  endpoint  String        @unique
+  p256dh    String
+  auth      String
+  enabled   Boolean       @default(true)
+  expiresAt DateTime?     @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  match     Match         @relation(fields: [matchId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  attempts  PushAttempt[]
+
+  @@unique([userId, deviceId])
+  @@map("push_subscriptions")
+}
+
+model PushWicket {
+  matchId    String        @map("match_id") @db.Uuid
+  seq        BigInt
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  cursor     String?       @db.Uuid
+  expandedAt DateTime?     @map("expanded_at") @db.Timestamptz(6)
+  delivery   Delivery      @relation(fields: [matchId, seq], references: [matchId, seq], onDelete: Cascade, onUpdate: Restrict)
+  attempts   PushAttempt[]
+
+  @@id([matchId, seq])
+  @@map("push_wickets")
+}
+
+model PushAttempt {
+  matchId        String           @map("match_id") @db.Uuid
+  seq            BigInt
+  subscriptionId String           @map("subscription_id") @db.Uuid
+  tryCount       Int              @default(0) @map("try_count")
+  availableAt    DateTime         @default(now()) @map("available_at") @db.Timestamptz(6)
+  leaseToken     String?          @map("lease_token") @db.Uuid
+  leaseUntil     DateTime?        @map("lease_until") @db.Timestamptz(6)
+  outcome        String?
+  wicket         PushWicket       @relation(fields: [matchId, seq], references: [matchId, seq], onDelete: Cascade, onUpdate: Restrict)
+  subscription   PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([matchId, seq, subscriptionId])
+  @@index([subscriptionId])
+  @@map("push_attempts")
 }

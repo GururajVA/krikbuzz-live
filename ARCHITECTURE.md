@@ -99,7 +99,9 @@ Budget by job type and provider using request and token limits, rate-limit backo
 
 Validate environment and client input on the server. Enforce JWT authentication and per-operation authorization at HTTP and WebSocket boundaries. Hash passwords with bcrypt and keep provider keys, database credentials and signing secrets in server-side deployment configuration. Recheck the public repository history, release artifacts, client bundles and logs for secret exposure before publishing.
 
-Cache only public scorecard data for offline viewing and show its last-updated time. Protect push subscription ownership and deduplicate notifications. Support permission and capability states for voice alongside text interaction.
+The public PWA shell restores the last applied scorecard and timestamp from device storage and resumes normal ordered WebSocket replay when connectivity returns. The score cache holds public match snapshots only. The installable shell and the wicket notification handler share one service worker. Voice recognition and speech synthesis are browser capabilities. Transcriptions go through the same grounded Ask endpoint as typed questions.
+
+PostgreSQL queues wicket identities transactionally with each dismissal. Worker replicas expand eligible devices in batches, claim attempts under leases, and send encrypted VAPID Web Push outside the match transaction. A subscription belongs to an authenticated account and device. Unique attempt keys, stable notification tags and a bounded worker-side display cache cover duplicate claims and delivery retries. The live-score pipeline advances independently of vendor push. [Engagement pipelines](docs/ENGAGEMENT.md#wicket-web-push).
 
 ## Unattended deployment
 

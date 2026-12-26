@@ -94,13 +94,23 @@ The broadcast banner uses the local [stadium WebP](../apps/web/public/match/unde
 
 > Wide photorealistic editorial sports photograph for a fictional T20 cricket match-centre banner. A floodlit cricket oval at blue hour, viewed low from beside the boundary. Silvery-white broadcast floodlights and grandstand silhouettes are concentrated on the right side, with the strip and short green turf visible on the lower right. Left half quiet and very dark with unobtrusive grass and stands, designed to support bright overlaid score text. Unbranded credible cricket stadium details, cinematic documentary exposure, deep charcoal and desaturated emerald, subtle fine photographic grain. Wide landscape, no dramatic gradients, no visible text or letters, no signage, no team logos, no watermark, no UI, no legible faces.
 
+### Push, offline and voice modules
+
+| Source | Responsibility |
+| --- | --- |
+| [Push router](../apps/api/src/push/router.ts) | Scopes browser preferences to the authenticated user and match. The `PUT` transaction locks the owner row to enforce the device cap for concurrent opt-ins. |
+| [Push worker](../apps/api/src/push/worker.ts) | `expandWicket` inserts unique attempts and saves a batch cursor. `claimPush` fences a lease. `deliverClaim` checks current preferences, sends outside the lease transaction, and records or retries the result. |
+| [Wicket trigger](../apps/api/prisma/migrations/20261226100000_wicket_push/migration.sql) | Writes one notification event identity for a wicket in the scoring transaction. Attempts and subscriptions have independent lifetimes. |
+| [Wicket alert controls](../apps/web/app/wicket-alerts.tsx) | Requests permission in the click handler and joins the native PushManager subscription to the account's preference. Unsubscribe removes the server record and browser registration's push subscription. |
+| [Service worker](../apps/web/public/sw.js) and [offline score storage](../apps/web/app/public-score-cache.ts) | Serve the public offline shell, deduplicate notification display and navigate to the match on click. Persist applied public snapshots and resume from the corresponding ball. |
+| [Voice controls](../apps/web/app/voice-question.tsx) | Manage the browser's recognition and playback lifecycle. Return editable question text to [Ask](../apps/web/app/match-intelligence.tsx). |
+
 ### Planned domain modules
 
 | Module | Responsibility | Planned operations |
 | --- | --- | --- |
 | Web match centre | Render mobile scorecard and engagement flows with TanStack Query server state and Zustand connection and UI state. | Load the initial scorecard, apply ordered live updates, resume from the last applied cursor, and surface pending, stale or failed views. |
 | Express API and WebSocket gateway | Enforce transport contracts, validate inputs and authorize each protected action or subscription. | Resolve the authenticated identity, read a consistent snapshot, register a subscription, replay missed events and hand off to live updates. |
-| Client extensions | Offer required push, offline scorecard and voice flows within browser capabilities. | Manage opt-in push subscriptions, display timestamped public cached scorecards and pass voice input through the supported match Q&A flow. |
 
 ## Request and event flows
 
@@ -202,6 +212,15 @@ Use fixture, event cursor, prediction window or job identifiers to correlate evi
 | Commentary stalls | Inspect durable job state, queue depth, evidence validation and provider errors. Check quotas, configured cost limits and bounded retries. |
 | A release breaks live connections or appears to lose data | Check external HTTPS and WebSocket access, restarts and migration status. Compare database identity and pre-release records against the deployed service. Use the documented recovery or rollback path after it exists. |
 | A private value appears in output | Isolate the affected path. Review secret injection, response and log redaction, and public repository checks. Rotate any credential that was exposed and verify the corrected path before release. |
+
+### Push, offline and voice diagnostics
+
+| Symptom | Diagnostic sequence |
+| --- | --- |
+| A device cannot enable alerts | Check HTTPS or loopback, browser permission, an active service worker, and the API's `publicKey` field for the device. Confirm the API and worker use the same VAPID pair. On iOS/iPadOS, check that the app was added and launched from the Home Screen. |
+| A wicket has no alert | Match the delivery sequence with `push_wickets` and `push_attempts`. Compare subscription activation time with wicket creation and check the worker's outcome, attempt count and sanitized status code. HTTP 2xx from a provider means acceptance. Use the actual device to verify display. |
+| An offline scorecard is empty or fails to resume | Visit the match online and inspect the `krikbuzz-offline-v1` asset cache and `krikbuzz:public-scores:v1` entry. Compare the displayed cursor with the first new socket `since` and confirm ordered convergence to the HTTP head. |
+| Speech input is missing, denied or times out | Check speech recognition availability, browser microphone settings and the operating-system permission. Test typed input through the same Ask route to isolate browser recognition from the API. |
 
 ## Source and verification references
 

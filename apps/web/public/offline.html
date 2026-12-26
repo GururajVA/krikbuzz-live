@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101311" />
+    <title>Offline scorecard · Krikbuzz Live</title>
+    <link rel="stylesheet" href="/offline.css" />
+    <script defer src="/offline.js"></script>
+  </head>
+  <body>
+    <header><img src="/icons/match-192.png" width="34" height="34" alt="" />Krikbuzz Live</header>
+    <main>
+      <p class="status" role="status">Offline · last known score</p>
+      <h1>Offline scorecard</h1>
+      <p id="empty-score">No public match score has been saved on this device yet.</p>
+      <section id="saved-score" aria-label="Last known scorecard" hidden>
+        <h2 id="fixture"></h2>
+        <div id="totals"></div>
+        <p id="updated"></p>
+        <p id="details"></p>
+        <div id="tables"></div>
+      </section>
+      <button id="retry" type="button">Check connection</button>
+      <p id="recovery" role="status">The live match will reopen when the connection returns.</p>
+    </main>
+  </body>
+</html>

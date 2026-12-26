@@ -8,6 +8,7 @@ import { DEMO_MATCH_PUBLIC_ID } from '@krikbuzz/shared';
 import { AuthFrame } from '../auth/auth-frame';
 import { useAuth } from '../auth/auth-session';
 import { UserPredictionHistory } from '../prediction-panel';
+import { WicketAlerts } from '../wicket-alerts';
 import { matchesQuery } from '../api-client';
 
 export default function AccountPage() {
@@ -82,6 +83,7 @@ export default function AccountPage() {
             </label>
           )}
           <UserPredictionHistory matchId={historyMatch} />
+          <WicketAlerts matchId={historyMatch} />
         </div>
       </div>
     </div>

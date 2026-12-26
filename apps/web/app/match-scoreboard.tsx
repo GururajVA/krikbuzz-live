@@ -19,7 +19,9 @@ import { PanelError, PanelSkeleton } from './panel-state';
 import { Leaderboard, PredictionPanel, usePredictionRefresh } from './prediction-panel';
 import { AtTheCrease, ScoreHero } from './score-hero';
 import { ScorecardDetail } from './scorecard-detail';
+import { discardPublicScore, readPublicScore, savePublicScore } from './public-score-cache';
 import { useMatchStream } from './use-match-stream';
+import { WicketAlerts } from './wicket-alerts';
 
 export const matchViews = [
   ['', 'Overview'],
@@ -30,7 +32,15 @@ export const matchViews = [
   ['ask', 'Ask'],
 ] as const;
 
-function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | undefined }) {
+function LiveMatch({
+  match,
+  initialBall,
+  wsOrigin,
+}: {
+  match: MatchFeed;
+  initialBall: MatchFeed['latestBall'];
+  wsOrigin?: string | undefined;
+}) {
   const pathname = usePathname();
   const base = `/matches/${encodeURIComponent(match.id)}`;
   const view = pathname.startsWith(`${base}/`) ? pathname.slice(base.length + 1) : '';
@@ -43,13 +53,15 @@ function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | 
     connectionEpoch,
     chat,
     intelligence,
-  } = useMatchStream(match.id, match.latestBall, wsOrigin);
+  } = useMatchStream(match.id, initialBall, wsOrigin);
   const cycleId = ball?.cycleId ?? match.cycleId;
   const archive = useInningsDeliveries(match.id, ball, live);
   const editorial = useIntelligence(match.id, cycleId, intelligence, connectionEpoch);
   const hero = useRef<HTMLDivElement>(null);
   const [belowScore, setBelowScore] = useState(false);
   usePredictionRefresh(match.id, ball, predictionRevision, connectionEpoch);
+
+  useEffect(() => savePublicScore({ ...match, latestBall: ball }), [match, ball]);
 
   useEffect(() => {
     const element = hero.current;
@@ -146,6 +158,7 @@ function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | 
             {leaderboard}
             {fanChat}
             {ask}
+            <WicketAlerts matchId={match.id} />
           </aside>
         </div>
       ) : view === 'scorecard' ? (
@@ -182,17 +195,34 @@ function LiveMatch({ match, wsOrigin }: { match: MatchFeed; wsOrigin?: string | 
 
 export function MatchScoreboard({ id, wsOrigin }: { id?: string; wsOrigin?: string | undefined }) {
   const query = useQuery({ ...matchesQuery, refetchOnWindowFocus: false, networkMode: 'always' });
+  const cache = useQuery({
+    queryKey: ['public-score-bootstrap', id ?? DEMO_MATCH_PUBLIC_ID],
+    queryFn: async () => readPublicScore(id),
+    networkMode: 'always',
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
   const matches = query.data?.matches ?? [];
-  const match = id
+  const fresh = id
     ? matches.find((item) => item.id === id)
     : (matches.find((item) => item.id === DEMO_MATCH_PUBLIC_ID) ?? matches[0]);
-  if (!match)
+  const saved = cache.data;
+  const head = fresh?.latestBall?.seq ?? 0;
+  const savedBall = saved?.latestBall;
+  const usable = savedBall && saved.id === fresh?.id && savedBall.seq <= head ? savedBall : null;
+  const match = fresh ?? (!query.data && query.isError ? saved : undefined);
+  useEffect(() => {
+    if (fresh && saved?.id === fresh.id && savedBall && savedBall.seq > head)
+      discardPublicScore(fresh.id, head);
+  }, [fresh, saved, savedBall, head]);
+  if (!match || cache.isPending)
     return (
       <div className="page-width">
         <div className="page-heading">
           <h1>Match centre</h1>
         </div>
-        {query.isPending ? (
+        {query.isPending || cache.isPending ? (
           <div className="panel">
             <PanelSkeleton label="Loading match score" rows={5} />
           </div>
@@ -207,7 +237,12 @@ export function MatchScoreboard({ id, wsOrigin }: { id?: string; wsOrigin?: stri
     );
   return (
     <div className="page-width">
-      <LiveMatch key={match.id} match={match} wsOrigin={wsOrigin} />
+      <LiveMatch
+        key={match.id}
+        match={match}
+        initialBall={usable ?? match.latestBall}
+        wsOrigin={wsOrigin}
+      />
     </div>
   );
 }

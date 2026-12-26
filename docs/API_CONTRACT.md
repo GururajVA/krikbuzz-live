@@ -87,6 +87,19 @@ Invalid inputs, attempts to override instructions and requests for private infor
 
 `commentary` frames contain `{type,matchId,cycleId,inningsId,seq,revision,source,text}`. `innings_summary` frames contain `{type,matchId,cycleId,inningsId,seq,revision,source,innings,highlights}`. Highlights always contain three entries. `seq` points to the source ball, while `revision` orders committed intelligence updates and can advance even when the same ball upgrades from `fallback` to `generated`. Clients may append `&intelligenceSince=<last-applied-revision>` to the match WebSocket URL for ordered auxiliary replay. Without that parameter the socket streams future intelligence updates. Use the history endpoint to bootstrap. [Wire schemas](../packages/shared/src/intelligence.ts).
 
+## A. Wicket alert preferences
+
+These additive routes require a Bearer token and return `Cache-Control: no-store`. Preferences apply to one match per browser device. `deviceId` is a client-created UUID. The registered endpoint is unique across accounts.
+
+| Operation | Behavior |
+| --- | --- |
+| `GET /api/matches/:id/push?deviceId=<uuid>` | HTTP 200 `{publicKey,subscribed,enabled,selectedMatch}`. The key is nullable if VAPID is disabled. `selectedMatch` is a public match ID or null. |
+| `PUT /api/matches/:id/push` | `{deviceId,subscription:{endpoint,expirationTime,keys:{p256dh,auth}}}`. Opts the device in to wickets for that match and returns HTTP 204. Expiration is a timestamp in milliseconds or null. |
+| `PATCH /api/matches/:id/push` | `{deviceId,enabled}`. Pauses or resumes the existing match subscription and returns HTTP 204. |
+| `DELETE /api/matches/:id/push?deviceId=<uuid>` | Idempotent HTTP 204. Removes the current account's matching device subscription. |
+
+Malformed data and disallowed push endpoints return 400. Unknown matches or a missing subscription on `PATCH` return 404. Expired subscriptions, endpoint ownership conflicts and the eight-device cap return 409. Enabling alerts while VAPID is unavailable returns 503. The service worker receives a private Web Push data message `{type:"wicket",matchId,seq,text}` and opens the public match on click. Offline scorecards resume via the existing `since` cursor. Dictated questions use `POST /api/matches/:id/ask`.
+
 ## Remaining contract details
 
 This inventory identifies details that may follow from the source specification.
@@ -101,7 +114,7 @@ This inventory identifies details that may follow from the source specification.
 | Fan chat | M5 submission, moderation, history and live events | Any official extensions to chat policy or presentation |
 | AI commentary and summaries | M6 per-delivery commentary and three grounded highlights per completed innings | Any official language and formatting extensions |
 | Grounded Q&A | G2 Ask the Match with deterministic fact rendering | Any official extensions to supported intents or evidence formats |
-| Push, offline and voice | Subscribe to push and use cached scorecards or voice features where required | Any prescribed subscription and preference endpoints, trigger payloads, cache scope and voice interaction protocol |
+| Push, offline and voice | Device preferences, wicket triggers, cached public scores and voice through the existing Ask endpoint | Any organizer-prescribed variations to the implemented contract |
 
 ## Confirmed behavior and internal adapters
 

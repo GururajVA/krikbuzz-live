@@ -1218,6 +1218,28 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.voice-controls,
+.voice-response {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-block: 0.35rem;
+}
+.voice-note,
+.voice-interim {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.voice-interim,
+.voice-controls > .inline-error {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.pwa-footer {
+  padding-top: 0.5rem;
+}
+
 .auth-page {
   width: min(100% - 2rem, 26.5rem);
   margin-inline: auto;

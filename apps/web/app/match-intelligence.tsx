@@ -15,6 +15,7 @@ import { ballDescription, ballPosition } from './match-display';
 import { PanelError, PanelSkeleton } from './panel-state';
 import { BallToken } from './score-hero';
 import type { StreamStatus } from './use-match-stream';
+import { SpeakAnswer, useVoiceQuestion, VoiceControls } from './voice-question';
 
 export function useIntelligence(
   matchId: string,
@@ -246,6 +247,10 @@ export function AskMatch({
       }),
   });
   const error = ask.error;
+  const voice = useVoiceQuestion((text) => {
+    setQuestion(text);
+    ask.reset();
+  });
   return (
     <section className="panel ask-panel" aria-labelledby="ask-match-heading">
       <div className="panel-heading">
@@ -266,7 +271,7 @@ export function AskMatch({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (question.trim() && !ask.isPending && status !== 'offline')
+          if (question.trim() && !ask.isPending && !voice.active && status !== 'offline')
             ask.mutate(question.trim());
         }}
       >
@@ -281,13 +286,14 @@ export function AskMatch({
             setQuestion(event.target.value);
             ask.reset();
           }}
-          disabled={ask.isPending}
+          disabled={ask.isPending || voice.active}
         />
+        <VoiceControls voice={voice} disabled={ask.isPending || status === 'offline'} />
         <div className="suggestions" aria-label="Suggested questions">
           {suggestions.map(([label, text]) => (
             <button
               type="button"
-              disabled={ask.isPending}
+              disabled={ask.isPending || voice.active}
               key={label}
               onClick={() => {
                 setQuestion(text);
@@ -301,7 +307,7 @@ export function AskMatch({
         <button
           type="submit"
           className="button primary"
-          disabled={!question.trim() || ask.isPending || status === 'offline'}
+          disabled={!question.trim() || ask.isPending || voice.active || status === 'offline'}
         >
           {ask.isPending ? 'Checking match data…' : 'Ask'}
         </button>
@@ -318,8 +324,9 @@ export function AskMatch({
         </p>
       )}
       {ask.isSuccess && (
-        <div className="ask-answer" role="status">
-          <p>{ask.data.answer}</p>
+        <div className="ask-answer">
+          <p role="status">{ask.data.answer}</p>
+          <SpeakAnswer key={ask.data.answer} text={ask.data.answer} />
         </div>
       )}
     </section>

@@ -18,6 +18,7 @@ async function forward(request: Request, context: Context) {
   if (
     action !== 'chat' &&
     action !== 'predictions' &&
+    !(action === 'push' && ['GET', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) &&
     !(action === 'balls' && request.method === 'GET') &&
     !(action === 'simulate' && request.method === 'POST') &&
     !(action === 'ask' && request.method === 'POST') &&
@@ -33,7 +34,9 @@ async function forward(request: Request, context: Context) {
         ? error(503, 'INTELLIGENCE_UNAVAILABLE', 'Match intelligence is temporarily unavailable.')
         : action === 'balls' || action === 'simulate'
           ? error(503, 'MATCH_FEED_UNAVAILABLE', 'The match service is temporarily unavailable.')
-          : error(503, 'PREDICTION_FEED_UNAVAILABLE', 'Predictions are temporarily unavailable.');
+          : action === 'push'
+            ? error(503, 'PUSH_UNAVAILABLE', 'Wicket alerts are temporarily unavailable.')
+            : error(503, 'PREDICTION_FEED_UNAVAILABLE', 'Predictions are temporarily unavailable.');
   const configured =
     process.env.API_ORIGIN?.trim() ||
     (process.env.NODE_ENV === 'development' ? 'http://127.0.0.1:4000' : undefined);
@@ -55,12 +58,14 @@ async function forward(request: Request, context: Context) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }
-    const body = request.method === 'POST' ? await readBoundedBody(request) : undefined;
+    const body = ['POST', 'PUT', 'PATCH'].includes(request.method)
+      ? await readBoundedBody(request)
+      : undefined;
     if (body === null) return error(413, 'BODY_TOO_LARGE', 'Request body is too large');
     const url = new URL(`/api/matches/${target.data}/${action}`, origin);
     if (
-      (action === 'chat' || action === 'intelligence' || action === 'balls') &&
-      request.method === 'GET'
+      (action === 'chat' || action === 'intelligence' || action === 'balls' || action === 'push') &&
+      (request.method === 'GET' || request.method === 'DELETE')
     )
       url.search = new URL(request.url).search;
     const response = await fetch(url, {
@@ -98,3 +103,6 @@ async function forward(request: Request, context: Context) {
 
 export const GET = forward;
 export const POST = forward;
+export const PUT = forward;
+export const PATCH = forward;
+export const DELETE = forward;

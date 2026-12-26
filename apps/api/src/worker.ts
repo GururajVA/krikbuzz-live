@@ -8,6 +8,8 @@ import { createLogger } from './platform/logger.js';
 import { createFoundationWorker } from './platform/queue.js';
 import { closeRedisConnection, createRedisConnection } from './platform/redis.js';
 import { installShutdown } from './platform/shutdown.js';
+import { readPushConfiguration } from './push/config.js';
+import { startPushWorker } from './push/worker.js';
 
 function start(): void {
   const env = readWorkerEnvironment();
@@ -40,10 +42,11 @@ function start(): void {
     run,
   });
   const worker = createFoundationWorker(redis, env.QUEUE_PREFIX, env.WORKER_CONCURRENCY, logger);
+  const push = startPushWorker(database, readPushConfiguration(logger), logger);
 
   installShutdown(logger, async () => {
     try {
-      await Promise.all([worker.close(), intelligence.close()]);
+      await Promise.all([worker.close(), intelligence.close(), push.close()]);
     } finally {
       await Promise.all([
         closeRedisConnection(redis),

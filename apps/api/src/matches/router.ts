@@ -13,6 +13,8 @@ import { createChatRouter, type ChatOptions } from '../chat/router.js';
 import { ApiError } from '../http/errors.js';
 import type { Database } from '../platform/database.js';
 import { createPredictionRouter } from '../predictions/router.js';
+import type { VapidConfig } from '../push/config.js';
+import { createPushRouter } from '../push/router.js';
 import { readDeliveryPage } from './history.js';
 import { advanceMatch } from './simulation.js';
 
@@ -47,12 +49,14 @@ export function createMatchesRouter(
   signingSecret: string,
   chat?: ChatOptions,
   intelligence?: IntelligenceOptions,
+  vapid?: VapidConfig,
 ) {
   const router = Router();
   router.use('/matches/:id', createPredictionRouter(database, signingSecret));
   if (chat) router.use('/matches/:id', createChatRouter(database, signingSecret, chat));
   if (intelligence)
     router.use('/matches/:id', createIntelligenceRouter(database, signingSecret, intelligence));
+  router.use('/matches/:id', createPushRouter(database, signingSecret, vapid));
 
   router.get('/matches', async (_request, response) => {
     const records = await database.$transaction(

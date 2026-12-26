@@ -14,6 +14,7 @@ import { createReadinessCheck } from './platform/readiness.js';
 import { closeRedisConnection, createRedisConnection } from './platform/redis.js';
 import { installShutdown } from './platform/shutdown.js';
 import { attachScoreGateway } from './realtime/gateway.js';
+import { readPushConfiguration } from './push/config.js';
 
 async function start(): Promise<void> {
   const env = readEnvironment();
@@ -65,6 +66,7 @@ async function start(): Promise<void> {
         moderate,
       },
       { redis, prefix: env.REALTIME_CHANNEL_PREFIX, run },
+      readPushConfiguration(logger),
     ),
   });
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, app);

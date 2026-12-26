@@ -1,6 +1,6 @@
 # Evaluation and test matrix
 
-**Status:** planned product and release verification. The known evaluation target is 100 core points plus 30 bonus points. The 50-client delivery and exact replay checks are confirmed. Official per-criterion weights and feature assignments remain open. The [requirements](REQUIREMENTS.md) IDs below are project traceability references. Attach official scoring criteria and actual commands and results when available. Planned commands are in the [phase plan](IMPLEMENTATION_PLAN.md#phases-dependencies-and-acceptance).
+The evaluation target is 100 core points plus 30 bonus points. The 50-client delivery and exact replay checks are confirmed. Official per-criterion weights remain open. The [requirements](REQUIREMENTS.md) IDs below are project traceability references. Executed results are in [progress](PROGRESS.md). Verification commands are in the [phase plan](IMPLEMENTATION_PLAN.md#phases-dependencies-and-acceptance).
 
 | Area | Requirement | Suite | Critical assertions and evidence |
 | --- | --- | --- | --- |
@@ -25,6 +25,16 @@
 | M7 frontend journeys | R01–R10, R14, E01, E04 | Chromium mobile and 1440×960 desktop projects with the built app and live local backend | Discover and open a match. Keep one socket across views. Jump to the score, preserve a scrolled commentary list and count new deliveries, switch innings with the keyboard, read over totals, ask the real API, open chat and standings, and persist the theme without viewport overflow. Verify signup, logout, live prediction settlement, offline replay and the server-authorized admin command. |
 | Resilience and operations | E02, E03, E06 | Compose integration and ws load harness | Restart the simulation, relay and gateway independently. Interrupt Redis and verify score persistence and post-recovery convergence. Verify provider disruption has no effect on scoring. Exercise migrations and data restore. |
 | Engineering workflow | E04–E06 | CI and review | Verify lockfile install, typecheck, build, tests and container startup. Review definition of done against all 20 rules. Preserve existing assertions and log feature evidence, including any unverified behavior. |
+
+## Bonus verification
+
+| Bonus | Verified locally | Release evidence still needed |
+| --- | --- | --- |
+| A. Wicket Web Push | PostgreSQL enqueues wickets only and keeps scoring during a held send. Tests exercise account/device ownership, paused preferences, 410 cleanup, lease and display deduplication, and encrypted VAPID request construction. Full Chromium displays the notification dispatched through DevTools after controlled subscription setup. | Actual vendor registration and relay to physical devices. Native Chromium registration returned permission denied in a private context and timed out in a disposable persistent profile. Confirm system display and click-through on the deployed HTTPS origin, including installed iOS/iPadOS where applicable. |
+| B. Installable PWA and offline scorecard | Persistent Chromium reports no installability errors. Browser checks inspect the manifest and cache allowlist, reload a saved score offline with timestamp and score tables, and resume from the saved sequence while new balls arrive. Firefox also loaded the score with the web server stopped and resumed after restart. | Installation and launch checks on physical mobile devices. |
+| C. Voice Ask | A real Chromium permission-denial probe returned `not-allowed`. Browser tests exercise denial, listening, stop, editable transcripts and the existing grounded endpoint using a deterministic recognition fixture. Firefox also answered a typed question through the built application. | Recognition of real microphone input and audible speech synthesis on supported physical devices. |
+
+The suite uses the pinned full Chromium browser because the lightweight Chromium shell does not grant notification display permission to service workers. Run `pnpm exec playwright install chromium` and `pnpm test:e2e bonus.spec.ts` after a production build. See [browser and runtime setup](../README.md#wicket-alerts-offline-scorecards-and-voice).
 
 ## Technical invariants and concurrency
 

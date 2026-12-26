@@ -132,10 +132,19 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Reviewed mobile and desktop Chromium renders. Tightened the mobile ball-position column, aligned the standings headers and preserved the previous offline/reconnect assertions against the new scorecard structure. [Frontend walkthrough](DEVELOPER_GUIDE.md#m7-frontend-modules).
 - All 62 automated tests passed (19 unit, 31 integration and 12 Playwright). Browser projects used Pixel 7 emulation and 1440×960 desktop Chromium. They exercised real fixture discovery, the sticky score jump, commentary reading position, theme changes, Ask the Match, offline recovery, prediction settlement and the guarded admin command. The production build, lint, strict types and frozen lockfile check passed.
 
+## Bonus features implemented — Wicket alerts, offline scorecards and voice
+
+- Ran the 62 pre-existing tests before implementing bonuses. All 72 local automated checks passed after the change (21 unit, 33 PostgreSQL/Redis integration and 18 full Chromium Playwright tests across mobile and desktop). The deploy migration was applied to isolated test databases. The production build, lint, type checks, formatting, frozen lockfile and Compose config checks passed.
+- Wicket alerts use authenticated browser preferences, a PostgreSQL wicket trigger, durable leased work and encrypted Web Push. The full Chromium service-worker check displayed one notification for a repeated event. The controlled transport tests covered the actual VAPID envelope and provider expiration handling.
+- The installable shell saves public applied scores and keeps the stale timestamp visible offline. Offline recovery uses the stored sequence through the existing replay protocol. Persistent Chromium reported no installability errors. Firefox loaded the saved score with the web server stopped and returned to the live match after restart.
+- Voice input supports browser permission and error states and an editable transcript. Submission uses the existing grounded Ask route. Browser speech synthesis can read the resulting answer aloud when available.
+- The post-change full-cadence benchmark covered 50 clients, two API gateways and 30 balls. All 1,500 client-ball pairs arrived with zero missed, duplicate, late or out-of-order deliveries. Conservative p50, p95, p99 and maximum were 76.4, 183.4, 276.8 and 281.9 ms locally. [Verification scope and device checks](TEST_MATRIX.md#bonus-verification).
+
 ## Pending
 
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
-- Complete credentialed chat moderation and match-intelligence smoke tests. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted. Continue with the remaining fan features on their milestone instructions.
+- Complete credentialed chat moderation and match-intelligence smoke tests. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
+- Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
 - Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 
