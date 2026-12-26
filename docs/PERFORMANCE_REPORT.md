@@ -67,3 +67,13 @@ Set `TEST_DATABASE_URL` and `TEST_REDIS_URL` to isolated services. The available
 ## Capacity boundary
 
 One-room loopback runs verify correctness and show the measured performance envelope. They do not establish hosted capacity or long-term memory behavior. With the measured 6,487-byte maximum and one ball every two seconds, broadcasting the same match to 100,000 fans would require about 2.6 Gbit/s of payload egress before framing, TLS and auxiliary streams. Gateway density, reconnection storms, multi-match load, ingress idle behavior and provider traffic need the staged external qualification. [Capacity plan](CAPACITY.md#staged-verification) · [Known limitations](KNOWN_LIMITATIONS.md).
+
+## Production proxy rehearsal
+
+The production Compose stack was separately tested through Caddy using TLS and a locally trusted CA. The relay, simulator, database, API replicas and measurement process ran on the same Docker host. The verifier timestamps the complete client frame, subtracts the ball’s intratransaction `occurredAt` PostgreSQL timestamp, and adds 20 ms of clock margin. This is a conservative estimate of commit-to-receipt because PostgreSQL assigns `occurredAt` before commit. Observed wall-clock drift against a monotonic clock was 7.4 ms.
+
+| Clients | Balls | Pairs | p50 | p95 | p99 | Max |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 30 | 1,500 | 93.3 ms | 161.7 ms | 244.4 ms | 247.1 ms |
+
+All counts for missing, duplicate, out-of-order, invalid, disconnected and late were zero. This run measures the local production configuration. Run the 120-ball acceptance against the actual public HTTPS/WSS route after deployment and retain the JSON output. [Release verification steps](DEPLOYMENT.md#boot-and-qualify-the-release).

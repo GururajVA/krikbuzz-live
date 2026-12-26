@@ -19,6 +19,7 @@
     "relay:start": "pnpm --filter @krikbuzz/api relay:start",
     "load:ws": "pnpm --filter @krikbuzz/api load:ws",
     "ai:smoke": "pnpm --filter @krikbuzz/shared build && pnpm --filter @krikbuzz/api ai:smoke",
+    "verify:release": "pnpm --filter @krikbuzz/api exec tsx test-support/release-smoke.ts",
     "build": "pnpm -r --if-present run build",
     "typecheck": "pnpm --filter @krikbuzz/shared build && pnpm db:generate && pnpm -r --if-present run typecheck && tsc -p tsconfig.tests.json",
     "lint": "eslint . --max-warnings 0",

@@ -53,6 +53,8 @@ The suite uses the pinned full Chromium browser because the lightweight Chromium
 
 ## Submission and unattended operation
 
+The [production rehearsal](TEST_REPORT.md#production-image-rehearsal) verifies Compose health, local TLS/WSS, automatic startup, restart, queue recovery and PostgreSQL backup restore. These results use the production images with a local CA. Use the [release verifier](DEPLOYMENT.md#boot-and-qualify-the-release) on the approved VPS to record public HTTPS/WSS, real AI and the hosted 50-client run.
+
 The [official submission requirements](REQUIREMENTS.md#official-submission-requirements) are release checks alongside the product test matrix. Record actual evidence as each check runs. Evaluation-period uptime is observed over time.
 
 | Area | Requirement | Verification | Evidence to retain |

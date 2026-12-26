@@ -63,7 +63,7 @@ flowchart TD
     CI["GitHub Actions and host rollout"] --> Release["Migrate once and roll compatible services"]
 ```
 
-For initial evaluation use a modest always-on deployment with external TLS ingress and durable PostgreSQL separated from application releases. Set independent failover and scaling roles for gateway and workers. Keep readiness and health probes read-only. Infrastructure configuration belongs under `infrastructure/` during implementation and secrets remain in the hosting environment. Rehearse readiness, canary or sequential rollout and rollback on a persistent test database before public release.
+The initial evaluation package uses Caddy and two API containers on one always-on Docker VPS. PostgreSQL and Redis volumes survive application releases. The simulator, publication relay and AI worker run independently. Read-only proxy, dependency and match-progress probes distinguish a process outage from degraded engagement. The local production rehearsal covers deployment and recovery. The [deployment runbook](DEPLOYMENT.md) records hosting costs, backup operations and the pending public load test.
 
 Run at least two API replicas behind the ingress for G1. Route upgraded `/ws` requests, including their query string, to the gateway pool and let a reconnect land on any active replica. Give replicas the same signing secret, PostgreSQL primary, Redis service and channel prefix. Keep the simulator and relay separately supervised. During Redis maintenance keep established sockets alive to use PostgreSQL reconciliation. Assess plain HTTP dependency readiness and public score delivery separately. Allow idle time for multiple heartbeat intervals and test ingress reconnect behavior during a rolling drain.
 

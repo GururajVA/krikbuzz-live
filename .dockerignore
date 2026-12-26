@@ -36,6 +36,7 @@
 **/postgres-data
 **/pgdata
 **/redis-data
+**/backups
 **/appendonlydir
 **/dump.rdb
 **/appendonly.aof*

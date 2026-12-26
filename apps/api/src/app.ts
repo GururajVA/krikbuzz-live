@@ -5,13 +5,14 @@ import cors from 'cors';
 import express, { type Router } from 'express';
 import type { Logger } from 'pino';
 import { ApiError, createErrorHandler } from './http/errors.js';
-import type { CheckReadiness } from './platform/readiness.js';
+import type { CheckPostgres, CheckReadiness } from './platform/readiness.js';
 
 type AppOptions = {
   logger: Logger;
   corsOrigins: readonly string[];
   trustedProxies?: string[];
   checkReadiness: CheckReadiness;
+  checkPostgres?: CheckPostgres;
   isShuttingDown?: () => boolean;
   authRouter?: Router;
   matchesRouter?: Router;
@@ -22,6 +23,7 @@ export function createApp({
   corsOrigins,
   trustedProxies = [],
   checkReadiness,
+  checkPostgres = async () => (await checkReadiness()).postgres,
   isShuttingDown,
   authRouter,
   matchesRouter,
@@ -85,6 +87,12 @@ export function createApp({
     response
       .status(ready ? 200 : 503)
       .json({ status: ready ? 'ready' : 'not_ready', dependencies });
+  });
+
+  app.get('/api/score-readiness', async (_request, response) => {
+    response.setHeader('Cache-Control', 'no-store');
+    const ready = !isShuttingDown?.() && (await checkPostgres()) === 'ok';
+    response.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'not_ready' });
   });
 
   if (authRouter) app.use('/api', authRouter);

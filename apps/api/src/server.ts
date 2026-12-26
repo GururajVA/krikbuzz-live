@@ -10,7 +10,7 @@ import { createMatchesRouter } from './matches/router.js';
 import { createDatabase } from './platform/database.js';
 import { readEnvironment } from './platform/env.js';
 import { createLogger } from './platform/logger.js';
-import { createReadinessCheck } from './platform/readiness.js';
+import { createPostgresCheck, createReadinessCheck } from './platform/readiness.js';
 import { closeRedisConnection, createRedisConnection } from './platform/redis.js';
 import { installShutdown } from './platform/shutdown.js';
 import { attachScoreGateway } from './realtime/gateway.js';
@@ -54,15 +54,14 @@ async function start(): Promise<void> {
   );
   logger.info({ provider: provider?.name ?? 'unconfigured' }, 'Chat moderation configuration');
   let shuttingDown = false;
+  const queryPostgres = () => db.$queryRaw`SELECT 1`;
 
   const app = createApp({
     logger,
     corsOrigins: env.CORS_ORIGINS,
     trustedProxies: env.TRUSTED_PROXY_ADDRESSES,
-    checkReadiness: createReadinessCheck(
-      () => db.$queryRaw`SELECT 1`,
-      () => redis.ping(),
-    ),
+    checkReadiness: createReadinessCheck(queryPostgres, () => redis.ping()),
+    checkPostgres: createPostgresCheck(queryPostgres),
     isShuttingDown: () => shuttingDown,
     authRouter: await createAuthRouter(db, redis, signingSecret),
     matchesRouter: createMatchesRouter(

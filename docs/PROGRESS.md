@@ -147,12 +147,19 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Patched two high-severity transitive dependencies. Repeat scans reported zero known npm advisories and no Git or static browser secret leaks. Added bounded history admission, a shared moderation budget and opt-in trusted ingress configuration. Reused encoded WebSocket buffers and deferred inactive match panels. [Security review](SECURITY_REVIEW.md).
 - Verified public repository metadata and the submission draft's shape. The public revision observed was `8fd055f`. The audit leaves evaluator behavior for repeated prediction coordinates, credentialed AI, vendor push and physical devices, production ingress and evaluation-period availability open. [Known limitations](KNOWN_LIMITATIONS.md).
 
+## Production release preparation
+
+- Selected an always-running Docker VPS after checking DigitalOcean, Railway, Render and Fly.io. Added production Compose, two API containers, a standalone Next.js image, separate simulator, AI worker and relay, authenticated private PostgreSQL/Redis, and Caddy TLS. The recommended 8 GiB DigitalOcean configuration lists $48/month before ancillary costs. No resources were purchased. [Hosting decision](DEPLOYMENT.md#hosting-decision).
+- Rehearsed a fresh volume, migrations and idempotent `demo` seed, autonomous progression, HTTPS and WSS, protected admin action, automatic simulator restart, Redis interruption and relay recovery. Restored a verified PostgreSQL dump to a separate rehearsal database. [Release test evidence](TEST_REPORT.md#production-image-rehearsal).
+- Ran 50 clients through the rehearsal HTTPS proxy for 30 balls. All 1,500 pairs arrived on time with no misses, duplicates or reordering. The conservative maximum was 247.1 ms. The final public run requires a provisioned host and DNS. [Proxy rehearsal](PERFORMANCE_REPORT.md#production-proxy-rehearsal).
+- Added public smoke/load tooling, a production-rehearsal CI job, deployment and recovery instructions, and real desktop and mobile screenshots. The release-preparation regression rerun passed all 77 automated checks. Chat was verified to fail closed without credentials. Live provider checks, public HTTPS/WSS and operational uptime are pending.
+
 ## Pending
 
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
 - Complete credentialed chat moderation and match-intelligence smoke tests. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
-- Choose an always-running hosting plan and verify its costs, restart behavior, persistent data and WebSocket settings. Verify the publicly accessible live URL. Validate unattended operation and observe availability through the evaluation period.
+- Obtain budget authorization and provision the selected VPS or supply an existing compatible host. Configure public DNS, credentials and backup destination, then verify the public URL and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
 
 ## Source-dependent blockers

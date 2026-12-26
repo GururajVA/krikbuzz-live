@@ -1,0 +1,251 @@
+name: krikbuzz-production
+
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 30s
+  logging:
+    driver: json-file
+    options: { max-size: '10m', max-file: '5' }
+
+x-backend-build: &backend-build
+  context: ..
+  dockerfile: infrastructure/Dockerfile
+  target: production-backend
+
+x-backend-env: &backend-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://krikbuzz:${APP_DATABASE_PASSWORD:?Set APP_DATABASE_PASSWORD}@postgres:5432/${DATABASE_NAME:-krikbuzz}
+  REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379
+  REALTIME_CHANNEL_PREFIX: krikbuzz-production
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+x-ai-env: &ai-env
+  AI_PROVIDER: ${AI_PROVIDER:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-}
+  GROQ_API_KEY: ${GROQ_API_KEY:-}
+  GROQ_MODEL: ${GROQ_MODEL:-}
+  AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-5000}
+
+x-push-env: &push-env
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+
+x-ready: &ready
+  postgres: { condition: service_healthy }
+  redis: { condition: service_healthy }
+  db-init: { condition: service_completed_successfully }
+
+x-api: &api
+  <<: *runtime
+  image: krikbuzz-production-backend:${IMAGE_TAG:-local}
+  pull_policy: never
+  environment:
+    <<: [*backend-env, *ai-env, *push-env]
+    HOST: 0.0.0.0
+    PORT: '4000'
+    JWT_SECRET: ${JWT_SECRET:?Set a strong shared JWT_SECRET}
+    CORS_ORIGINS: ${PUBLIC_ORIGIN:?Set the exact HTTPS public origin}
+    TRUSTED_PROXY_ADDRESSES: ${PROXY_ADDRESS:-172.30.72.10}
+    AI_ASK_CONCURRENCY: ${AI_ASK_CONCURRENCY:-6}
+    AI_ASK_REQUESTS_PER_MINUTE: ${AI_ASK_REQUESTS_PER_MINUTE:-30}
+    CHAT_MODERATION_TIMEOUT_MS: ${CHAT_MODERATION_TIMEOUT_MS:-5000}
+    CHAT_MODERATION_CONCURRENCY: ${CHAT_MODERATION_CONCURRENCY:-12}
+    CHAT_MODERATION_REQUESTS_PER_MINUTE: ${CHAT_MODERATION_REQUESTS_PER_MINUTE:-60}
+  depends_on: *ready
+  networks: [application, data]
+  healthcheck:
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "fetch('http://127.0.0.1:4000/api/readiness').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+      ]
+    interval: 5s
+    timeout: 4s
+    retries: 6
+    start_period: 10s
+
+services:
+  postgres:
+    <<: *runtime
+    image: postgres:17.12-bookworm
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-krikbuzz}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the bootstrap PostgreSQL password}
+      APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:?Set APP_DATABASE_PASSWORD}
+    networks: [data]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./production/create-app-role.sh:/docker-entrypoint-initdb.d/10-app-role.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U postgres -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    <<: *runtime
+    image: redis:8.12.2-alpine
+    user: redis
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    command:
+      - sh
+      - -ec
+      - |
+        umask 077
+        printf 'appendonly yes\nmaxmemory-policy noeviction\nrequirepass %s\n' "$$REDIS_PASSWORD" >/tmp/krikbuzz-redis.conf
+        exec redis-server /tmp/krikbuzz-redis.conf
+    networks: [data]
+    volumes: [redis-data:/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  db-init:
+    <<: *runtime
+    restart: 'no'
+    image: krikbuzz-production-tools:${IMAGE_TAG:-local}
+    build: { context: .., dockerfile: infrastructure/Dockerfile, target: db-tools }
+    environment:
+      DATABASE_URL: postgresql://krikbuzz:${APP_DATABASE_PASSWORD:?Set APP_DATABASE_PASSWORD}@postgres:5432/${DATABASE_NAME:-krikbuzz}
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [data]
+
+  api:
+    <<: *api
+    build: *backend-build
+
+  api-replica:
+    <<: *api
+
+  simulator:
+    <<: *runtime
+    image: krikbuzz-production-backend:${IMAGE_TAG:-local}
+    pull_policy: never
+    command: ['node', '--enable-source-maps', 'apps/api/dist/simulator.js']
+    environment:
+      DATABASE_URL: postgresql://krikbuzz:${APP_DATABASE_PASSWORD:?Set APP_DATABASE_PASSWORD}@postgres:5432/${DATABASE_NAME:-krikbuzz}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres: { condition: service_healthy }
+      db-init: { condition: service_completed_successfully }
+    networks: [data]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --input-type=module
+        - -e
+        - >-
+          import { createDatabase } from './apps/api/dist/platform/database.js';
+          const db=createDatabase(process.env.DATABASE_URL);
+          try {
+            const match=await db.match.findUnique({ where:{ publicId:'demo' }, select:{ currentEventSeq:true, nextDeliveryAt:true } });
+            if (!match?.currentEventSeq || !match.nextDeliveryAt || Date.now()-match.nextDeliveryAt.getTime()>15000) process.exitCode=1;
+          } finally { await db.$$disconnect(); }
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    <<: *runtime
+    image: krikbuzz-production-backend:${IMAGE_TAG:-local}
+    pull_policy: never
+    command: ['node', '--enable-source-maps', 'apps/api/dist/worker.js']
+    environment:
+      <<: [*backend-env, *ai-env, *push-env]
+      AI_JOB_CONCURRENCY: ${AI_JOB_CONCURRENCY:-4}
+      AI_JOB_REQUESTS_PER_MINUTE: ${AI_JOB_REQUESTS_PER_MINUTE:-60}
+    depends_on: *ready
+    networks: [application, data]
+
+  relay:
+    <<: *runtime
+    image: krikbuzz-production-backend:${IMAGE_TAG:-local}
+    pull_policy: never
+    command: ['node', '--enable-source-maps', 'apps/api/dist/relay.js']
+    environment: *backend-env
+    depends_on: *ready
+    networks: [data]
+
+  web:
+    <<: *runtime
+    image: krikbuzz-production-web:${IMAGE_TAG:-local}
+    build: { context: .., dockerfile: infrastructure/Dockerfile, target: web }
+    environment:
+      API_ORIGIN: http://api:4000
+    networks: [application]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 10s
+
+  proxy:
+    <<: *runtime
+    image: caddy:2.11.9-alpine
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set the public DNS hostname}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set the exact HTTPS public origin}
+      ACME_EMAIL: ${ACME_EMAIL:?Set a certificate contact email}
+      HTTP_PORT: ${HTTP_PORT:-80}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+    ports:
+      - '${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:${HTTP_PORT:-80}'
+      - '${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:${HTTPS_PORT:-443}'
+    volumes:
+      - ./production/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      application:
+        ipv4_address: ${PROXY_ADDRESS:-172.30.72.10}
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    healthcheck:
+      test:
+        ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2019/config/apps/http/servers']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  verify:
+    profiles: [tools]
+    <<: *runtime
+    restart: 'no'
+    image: krikbuzz-production-tools:${IMAGE_TAG:-local}
+    pull_policy: never
+    environment:
+      VERIFY_ORIGIN: ${PUBLIC_ORIGIN:?Set the exact HTTPS public origin}
+    networks: [application]
+
+networks:
+  application:
+    ipam:
+      config: [{ subnet: '${APPLICATION_SUBNET:-172.30.72.0/24}' }]
+  data:
+    internal: true
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:

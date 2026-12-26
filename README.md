@@ -2,18 +2,45 @@
 
 Krikbuzz Live is a mobile-first cricket match centre for continuous simulated T20 fixtures. Follow the ball-by-ball scorecard, make over predictions, check the standings and ask questions about the match. The match centre also supports wicket alerts, an offline scorecard and voice questions on compatible browsers.
 
-The foundation uses Next.js and TypeScript for the web shell, Express for the API, PostgreSQL with Prisma for durable fixture and roster data, and Redis and BullMQ for background work. Docker Compose provisions the local stack, and GitHub Actions defines repeatable builds and checks.
+## Features
+
+- Always-running T20 simulation, scorecards, commentary and ordered WebSocket replay.
+- Fan accounts, over predictions, standings, and separately provisioned admin access.
+- Moderated fan chat, match-grounded questions, and three verified highlights per completed innings.
+- Installable app shell, saved offline scores, optional wicket notifications and browser voice input.
+
+## Stack and architecture
+
+Next.js, TypeScript, Tailwind CSS, Zustand and TanStack Query power the match centre. Express, `ws`, Zod and JWT with bcrypt handle the server boundary. PostgreSQL and Prisma store cricket and fan activity. Redis and BullMQ coordinate notifications and background work. Gemini or Groq supplies configured AI. Vitest, Supertest and Playwright run through GitHub Actions. Docker Compose starts the local topology and the production services. [Architecture and version baseline](docs/ARCHITECTURE.md).
+
+```mermaid
+flowchart LR
+    Fan[Browser or native WebSocket client] -->|HTTPS and WSS| Edge[Caddy]
+    Edge --> Web[Next.js]
+    Edge --> Api[Two Express and ws gateways]
+    Api --> DB[(PostgreSQL)]
+    Api <--> Redis[(Redis)]
+    Sim[Simulator] --> DB
+    DB --> Relay[Outbox relay]
+    Relay --> Redis
+    Worker[AI and push worker] <--> DB
+    Worker --> Providers[Gemini or Groq and Web Push]
+```
 
 ## Project status
 
-The live demo runs continuous T20 matches between two fictional teams with 22 roster players. The scoreboard streams committed deliveries and recovers missed balls after reconnecting. Fans can predict runs in eligible overs, follow live standings and post in match chat when a moderation provider is configured. [Project progress](docs/PROGRESS.md).
+The demo fixture runs continuous T20 matches between two fictional teams with 22 roster players. Anyone can view the score and replay missed balls. Fans can predict runs, follow the standings and post in chat when a moderation provider is configured. [Project progress](docs/PROGRESS.md).
+
+![Desktop match centre with the live score and ball commentary](docs/images/match-desktop.jpg)
+
+[Mobile match centre screenshot](docs/images/match-mobile.jpg)
 
 | Directory | Purpose |
 | --- | --- |
 | `apps/web` | Next.js match centre, live scoreboard, account pages and same-origin API bridges |
 | `apps/api` | Express and WebSocket API, authentication, T20 scorer, simulator, outbox relay, Prisma and BullMQ worker |
 | `packages/` | Shared contracts and TypeScript configuration |
-| `infrastructure/` | Docker build targets and local Compose services |
+| `infrastructure/` | Docker images, development and production Compose, Caddy, and backup tooling |
 | `tests/` | HTTP, integration and browser verification |
 | `docs/` | Requirements, design, development guide and progress |
 
@@ -70,6 +97,12 @@ Sign in to post chat and view your recent predictions in **Account**. An admin c
 
 Connect to `/ws?matchId=demo&since=<last-applied-seq>` for the public ball stream. The browser opens this connection after its first score snapshot and reconnects automatically. For local host development the web process defaults to `ws://127.0.0.1:4000`. Set `PUBLIC_WS_ORIGIN` at web runtime if the public socket origin differs. In production, omit it to route same-origin `/ws` through the TLS ingress. [WebSocket contract](docs/API_CONTRACT.md#m3-websocket-score-stream).
 
+```sh
+npx --yes wscat -c 'ws://127.0.0.1:4000/ws?matchId=demo&since=0'
+```
+
+Use `wss://` with your deployed hostname and replace `0` with the last applied `seq` when reconnecting. The [API contract](docs/API_CONTRACT.md) lists the REST paths, authentication, response shapes, and auxiliary WebSocket frames.
+
 ## Predictions and standings
 
 Log in as a fan, choose an eligible over, and predict `0-5`, `6-10` or `11+` runs. The first attempt locks the over, including a wide or no-ball. Completed overs award 10 points for an exact pick and 3 for an adjacent pick. Incomplete and unplayed overs cancel, and standings cover the current match cycle. The browser updates the leaderboard after each settlement over the existing WebSocket. [Prediction API](docs/API_CONTRACT.md#m4-predictions-and-leaderboard), [scoring rules](docs/CRICKET_RULES.md#over-predictions-and-ranking).
@@ -100,7 +133,7 @@ With isolated PostgreSQL and Redis configured through the same test environment 
 pnpm load:ws --clients 50 --balls 120 --max-latency-ms 1000
 ```
 
-GitHub Actions runs the foundation check suite on pull requests and pushes to `main`, using dedicated PostgreSQL and Redis services. [CI workflow](.github/workflows/ci.yml).
+GitHub Actions runs the application tests and a separate production image rehearsal with isolated PostgreSQL and Redis, local HTTPS and WSS, and an unvisited simulator. [CI workflow](.github/workflows/ci.yml).
 
 ## Cricket intelligence
 
@@ -124,11 +157,14 @@ In **Ask**, select **Use microphone** to dictate a question when the browser sup
 
 ## Deploy the application
 
-Provision persistent PostgreSQL and Redis on the hosting platform. Build the workspace with `pnpm install --frozen-lockfile` and `pnpm build`, or build the `web`, `api`, `worker`, `simulator`, `relay` and `db-tools` targets from the [Dockerfile](infrastructure/Dockerfile). Run `pnpm db:deploy` against the hosted database before starting the application. Run `pnpm db:seed` to provision the demo fixture on a fresh database. The seed can be rerun.
+The supported production setup is a Linux VPS with two API replicas, standalone Next.js, the simulator, relay and AI worker, and private PostgreSQL and Redis. Caddy manages HTTPS and WSS. Prepare DNS and the private `.env.production` file using the [deployment guide](docs/DEPLOYMENT.md) and [environment reference](infrastructure/production.env.example), then run the production commands on the VPS.
 
-For the host build, supervise `pnpm start`, `pnpm worker:start`, `pnpm simulator:start` and `pnpm relay:start`. Run multiple API replicas with the same `JWT_SECRET` and `REALTIME_CHANNEL_PREFIX` and point each at the same PostgreSQL primary and Redis. Configure the web's server-only `API_ORIGIN`. Route HTTPS `/api` and upgraded `/ws` traffic to the API replicas and web pages to Next.js. Include the public web origin in `CORS_ORIGINS`. Configure the ingress for persistent upgrades and idle timeouts above the 25-second heartbeat interval. After release, check readiness, open a public socket and confirm the demo sequence advances. [Deployment architecture](ARCHITECTURE.md#unattended-deployment).
+```sh
+docker compose --env-file .env.production -f infrastructure/compose.production.yaml build api web db-init
+docker compose --env-file .env.production -f infrastructure/compose.production.yaml up -d --no-build --wait
+```
 
-For source-based quotas behind a private reverse proxy, set `TRUSTED_PROXY_ADDRESSES` on the API to that proxy's addresses or narrowly scoped CIDRs. Configure the ingress to remove client-supplied forwarding headers and add the verified client address. Keep the API private to that ingress. The default uses the directly connected peer. Set `CHAT_MODERATION_REQUESTS_PER_MINUTE` within the selected provider quota and leave capacity for Ask and background jobs.
+The one-shot database service applies migrations and safely seeds `demo`. Complete the [admin, public smoke and load verification](docs/DEPLOYMENT.md#boot-and-qualify-the-release) before submitting a live URL. Schedule off-host backups using the [recovery runbook](docs/DEPLOYMENT.md#backup-and-recovery). Local audit and release boundaries are listed in [Known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## Submission
 

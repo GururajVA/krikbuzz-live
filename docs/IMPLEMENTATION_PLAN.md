@@ -37,8 +37,8 @@ Operational rehearsal and eligible repository checks start as early as the envir
 | `db:deploy`, `db:seed` | Apply Prisma migrations and seed deterministic non-production fixtures without resetting a live database. |
 | `test:unit`, `test:integration`, `test:e2e` | Run the relevant Vitest, Supertest or Playwright suites. Optional positional terms select matching areas, and empty selection fails. |
 | `load:ws` | Connect real clients and measure commits, ordered delivery, completeness, reconnect and recovery. Parameters select evaluation size, ball count, maximum latency and recovery scenario. |
-| `test:provider` | Send bounded smoke requests through the selected configured provider using test facts and assert grounded output. |
-| `verify:release` | Check submission shape, tracked files and release version, run an external application and WS smoke, and gather evidence references for repository eligibility and hosted runs. Keep longitudinal uptime evidence separate. |
+| `ai:smoke` | Send bounded smoke requests through the selected configured provider using test facts and assert grounded output. |
+| `verify:release` | Run the deployed HTTPS/WSS contract check, replay and opt-in engagement checks. `--same-host-load` qualifies the public route from the database host and measures the worst client-ball pair. Repository eligibility and observed uptime are checked separately. |
 
 ## Evaluation-period operations
 

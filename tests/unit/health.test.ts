@@ -31,6 +31,25 @@ describe('API foundation', () => {
       });
   });
 
+  it('keeps score routing eligible when only Redis is unavailable and withdraws during shutdown', async () => {
+    const checkReadiness = vi.fn().mockResolvedValue({ postgres: 'ok', redis: 'unavailable' });
+    const checkPostgres = vi.fn().mockResolvedValue('ok');
+    let shuttingDown = false;
+    const app = createApp({
+      logger,
+      corsOrigins,
+      checkReadiness,
+      checkPostgres,
+      isShuttingDown: () => shuttingDown,
+    });
+    await request(app).get('/api/score-readiness').expect(200, { status: 'ready' });
+    expect(checkReadiness).not.toHaveBeenCalled();
+    await request(app).get('/api/readiness').expect(503);
+    shuttingDown = true;
+    await request(app).get('/api/score-readiness').expect(503, { status: 'not_ready' });
+    expect(checkPostgres).toHaveBeenCalledTimes(1);
+  });
+
   it('reflects only allowlisted origins and retains the exact health response', async () => {
     const app = createApp({ logger, corsOrigins, checkReadiness: vi.fn() });
     await request(app)

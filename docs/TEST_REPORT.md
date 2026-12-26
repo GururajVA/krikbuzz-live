@@ -46,3 +46,19 @@ The actual evaluator suite was unavailable. The [API contract](API_CONTRACT.md) 
 | Public metadata | Anonymous GitHub API check confirmed the repository was public and created on December 25, 2026 at 16:53:59 UTC. The public revision was `8fd055f`. Hosted application behavior and longitudinal uptime remain unverified. |
 
 Run `pnpm test:unit`, `pnpm test:integration`, `pnpm build` and `pnpm test:e2e` with the [documented local configuration](../README.md#automated-checks). The API and browser suites use separate migrated databases and Playwright uses the pinned full Chromium browser. See [known limitations](KNOWN_LIMITATIONS.md) for incomplete acceptance checks.
+
+## Production image rehearsal
+
+The final production images built from the lockfile and ran as non-root application users. The rehearsal used a new named PostgreSQL volume and authenticated Redis, a local Caddy certificate trusted by the native verifier, and two healthy API containers. PostgreSQL applied eight migrations and seeded `demo`. The sequence advanced from 9 to 12 without a visitor in six seconds. A later migration/seed retry preserved the existing fixture. Browser captures and navigation checks ran through the production proxy at desktop and mobile widths.
+
+| Check | Local production result |
+| --- | --- |
+| TLS and routing | Validated Caddy configuration, HTTP 308 to the configured HTTPS origin, exact liveness and full readiness, native WSS, and replay from a prior cursor. PostgreSQL and Redis published no host ports. |
+| Public API journeys | The release smoke exercised signup, login, feed, history, prediction, leaderboard, Ask, authenticated chat, guest and fan simulation denial, and authorized admin simulation. Credential-free chat correctly returned fail-closed 503. Real chat approval requires a provider key. |
+| Deployment and recovery | Reapplying migrations and replacing both API containers preserved the demo fixture and advanced its head from 162 to 173. Killing the simulator Node process incremented Docker’s restart count and moved the sequence from 145 to 146. During a Redis stop, full readiness returned 503, score readiness returned 200, and a new WSS connection received sequence 95. The relay published that pending event after Redis returned. The worker persisted factual intelligence results with the provider unconfigured. |
+| Database backup | `backup.sh` produced a checksum-verified custom dump. `pg_restore` restored the demo with head 109 and 109 stored deliveries into a separate database, and the validation query found the admin and prediction rows. |
+| Load through Caddy | 50 clients received 30 balls each. All 1,500 client-ball pairs were present, ordered, and under one second. Conservative maximum was 247.1 ms. [Production topology timing](PERFORMANCE_REPORT.md#production-proxy-rehearsal). |
+
+The public site, public-CA issuance, credentialed moderation and live AI generation, remote-device bonus flows and the **public** 50-client run remain pending until an approved host, DNS name and provider credentials are available. [Deployment runbook](DEPLOYMENT.md).
+
+The release-preparation regression rerun passed 24 unit tests, 35 PostgreSQL/Redis integration tests and all 18 Playwright journeys. Local formatting, lint, strict types, production and host builds, Compose validation and Caddy validation passed. The production CI workflow includes a disposable TLS rehearsal. Its GitHub-hosted run awaits publication of this revision.

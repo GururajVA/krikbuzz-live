@@ -39,6 +39,8 @@ The table records proposed architecture choices under the original brief and off
 | D33 | Queue wicket notifications in PostgreSQL and send outside the delivery transaction. | Retries resolve to one attempt identity per device and wicket. Provider limits and network stalls have no effect on scoring. Short freshness and daily retention bound useful work during outages. |
 | D34 | Cache a fixed offline shell and up to six validated public scorecards with their replay cursors. | Offline use needs a previous online visit. Cache updates preserve the last applied score and the match reuses ordered replay when the connection returns. |
 | D35 | Use browser speech recognition and optional browser synthesis for Ask. | The browser manages permissions and recognition support. The user can edit the transcript and submit through the existing grounded endpoint. |
+| D36 | Deploy on an always-running Docker VPS with Caddy and two independent API containers. | This keeps the estimated evaluation cost predictable and preserves control of WebSocket upgrades and process restarts. The host remains a shared failure domain. Off-host backups and operational monitoring are required. [Hosting decision](DEPLOYMENT.md#hosting-decision). |
+| D37 | Probe PostgreSQL for proxy routing and both PostgreSQL and Redis for operational readiness. | A Redis interruption still allows new public score connections to replay from PostgreSQL. Full readiness alerts operators about the degraded engagement and publication paths. |
 
 ## Decisions awaiting source or measurements
 
@@ -49,7 +51,7 @@ The table records proposed architecture choices under the original brief and off
 | Engagement | Official overrides to the proposed prediction and leaderboard policy, public and authenticated permissions, chat policy and AI output expectations | Full requirements and rubric |
 | Reliability targets | Evaluator fixtures and wire protocol, production retention beyond evaluation, measured gateway density and deployment topology | Exact contract and later load measurements. The 50-client delivery and exact replay targets are fixed. |
 | Extended features | Hosted push delivery, notification click-through and recognition coverage across supported devices | Production VAPID configuration, public HTTPS origin and physical-device verification |
-| CI/CD | Eligible public repository, externally hosted deployment target, release workflow and evaluation-period operating budget | Authentic GitHub metadata and organizer time zone, qualified hosting plan, target credentials and authorized deployment scope |
+| CI/CD | Public rollout, credentialed provider checks and evaluation-period operating budget | Approved Docker host, public DNS, provider keys, target access and hosted evidence |
 | Submission | Final description, disclosures and candidate walkthrough | Verified release behavior and genuine project history, full rules for AI assistance and project ownership |
 
 When a decision changes, update its rationale and affected requirements, tests and phase status. Preserve the authoritative wording that caused a contract or policy decision.

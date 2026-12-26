@@ -4,6 +4,7 @@ export type ReadinessResult = {
 };
 
 export type CheckReadiness = () => Promise<ReadinessResult>;
+export type CheckPostgres = () => Promise<ReadinessResult['postgres']>;
 
 async function probe(check: () => Promise<unknown>): Promise<'ok' | 'unavailable'> {
   let timer: NodeJS.Timeout | undefined;
@@ -33,6 +34,16 @@ export function createReadinessCheck(
       .finally(() => {
         inFlight = undefined;
       });
+    return inFlight;
+  };
+}
+
+export function createPostgresCheck(checkPostgres: () => Promise<unknown>): CheckPostgres {
+  let inFlight: ReturnType<CheckPostgres> | undefined;
+  return () => {
+    inFlight ??= probe(checkPostgres).finally(() => {
+      inFlight = undefined;
+    });
     return inFlight;
   };
 }

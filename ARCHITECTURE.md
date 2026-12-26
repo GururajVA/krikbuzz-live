@@ -105,6 +105,10 @@ PostgreSQL queues wicket identities transactionally with each dismissal. Worker 
 
 ## Unattended deployment
 
+The production Compose topology runs two stateless Express/WebSocket gateways, a standalone Next.js frontend, a simulator, an outbox and settlement relay, and the AI and notification worker. PostgreSQL and authenticated Redis are reachable on a private data network. Named volumes retain PostgreSQL, Redis AOF state and Caddy’s TLS data. A one-shot migration service uses the application database role and finishes before the API, simulator and worker start. [Exact deployment and recovery steps](docs/DEPLOYMENT.md).
+
+Caddy is the published HTTPS/WSS edge. It checks `/api/score-readiness` for PostgreSQL-dependent routing. `/api/readiness` reports both PostgreSQL and Redis for operations. The scoreboard can continue on PostgreSQL during a Redis interruption, including new connections, and engagement that requires Redis returns its documented service error. The API trusts forwarding information from Caddy’s private address only. The VPS topology provides process-level redundancy and requires external backups and monitoring for host loss.
+
 The public HTTPS application and WSS gateway must remain operational independently of the developer and the developer's computer through at least January 31, 2027. Select external hosting with continuously running services, no inactivity suspension for the scheduler, and support for long-lived WebSockets without inactivity termination. Validate quotas, hosting limits and funding through the evaluation window. Docker Compose provides the reproducible local and CI topology.
 
 - Supervise web, gateway, simulator, relay and worker processes with automatic start and restart. Separate process liveness from dependency readiness so a temporary PostgreSQL or Redis outage does not cause a restart loop. Retry dependencies with bounded backoff and resume from durable state. The simulator starts and resumes with zero browser traffic.

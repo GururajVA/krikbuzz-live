@@ -234,6 +234,10 @@ Use fixture, event cursor, prediction window or job identifiers to correlate evi
 
 ## Source and verification references
 
+### Production operation
+
+The [production Compose file](../infrastructure/compose.production.yaml) runs both API replicas from the same non-root image and shares the database and Redis addresses. The Next.js standalone image includes public assets and the service worker. The separate tools image includes Prisma and the release verifier. Use `compose ps --all` to distinguish the expected one-shot `db-init` exit from an API or worker failure. If edge health and full readiness disagree, check Redis and confirm new WSS clients still recover through PostgreSQL. `verify:release` records exact public-contract responses and same-host live-ball latency without access to private database data. Keep the measurement host on the same clock as PostgreSQL for its timing assertion. [Deployment runbook](DEPLOYMENT.md).
+
 Use the [implementation plan](IMPLEMENTATION_PLAN.md) to identify when each module lands and the [test matrix](TEST_MATRIX.md) to find its required evidence. The [progress log](PROGRESS.md) records completed work and verified outcomes.
 
 The foundation has [Supertest route checks](../tests/unit/health.test.ts), [environment validation checks](../tests/unit/environment.test.ts), [PostgreSQL and Redis integration checks](../tests/integration/foundation.test.ts), [seed integration checks](../apps/api/test/seed.integration.test.ts) and [Playwright shell checks](../tests/e2e/foundation.spec.ts). The integration suite uses dedicated `TEST_DATABASE_URL` and `TEST_REDIS_URL` targets. Apply migrations to the designated test database before running the integration suite. Use the actual run results in progress when describing verification.

@@ -1,4 +1,4 @@
-name: Foundation checks
+name: Krikbuzz Live checks
 
 on:
   push:
@@ -55,3 +55,51 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
       - run: docker compose -f infrastructure/compose.yaml config --quiet
+
+  production-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: infrastructure/compose.production.yaml
+      COMPOSE_PROJECT_NAME: krikbuzz-ci-release
+    steps:
+      - uses: actions/checkout@v5
+      - name: Create disposable rehearsal configuration
+        shell: bash
+        run: |
+          umask 077
+          {
+            printf 'PUBLIC_HOST=localhost\nPUBLIC_ORIGIN=https://localhost:18443\n'
+            printf 'ACME_EMAIL=operator@example.test\nBIND_ADDRESS=127.0.0.1\n'
+            printf 'HTTP_PORT=18080\nHTTPS_PORT=18443\nIMAGE_TAG=ci\n'
+            for name in POSTGRES_PASSWORD APP_DATABASE_PASSWORD REDIS_PASSWORD JWT_SECRET; do
+              printf '%s=%s\n' "$name" "$(openssl rand -hex 32)"
+            done
+          } > "$RUNNER_TEMP/krikbuzz.env"
+          docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" config --quiet
+      - name: Build and boot production containers
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" build api web db-init
+          docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" up --detach --no-build --wait --wait-timeout 150
+      - name: Verify HTTPS, WSS, replay, and unauthenticated demo start
+        shell: bash
+        run: |
+          compose() { docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" "$@"; }
+          query='SELECT current_event_seq FROM matches WHERE public_id = '\''demo'\'''
+          before=$(compose exec -T postgres psql -U krikbuzz -d krikbuzz -Atc "$query")
+          sleep 5
+          after=$(compose exec -T postgres psql -U krikbuzz -d krikbuzz -Atc "$query")
+          test "$after" -gt "$before"
+          compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$RUNNER_TEMP/krikbuzz-ca.crt"
+          chmod 644 "$RUNNER_TEMP/krikbuzz-ca.crt"
+          docker run --rm --network host \
+            -v "$RUNNER_TEMP/krikbuzz-ca.crt:/tmp/krikbuzz-ca.crt:ro" \
+            -e NODE_EXTRA_CA_CERTS=/tmp/krikbuzz-ca.crt \
+            -e VERIFY_ORIGIN=https://localhost:18443 krikbuzz-production-tools:ci \
+            pnpm verify:release --smoke --expect-chat-unavailable --same-host-load --clients 12 --balls 8
+      - name: Record containers on failure
+        if: failure()
+        run: docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" ps --all
+      - name: Stop disposable stack
+        if: always()
+        run: docker compose --env-file "$RUNNER_TEMP/krikbuzz.env" down --volumes --remove-orphans

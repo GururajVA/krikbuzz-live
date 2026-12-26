@@ -10,6 +10,7 @@ The health, authentication, match operations, public WebSocket, prediction, lead
 | --- | --- |
 | `GET /api/health` | HTTP 200 with exactly `{"status":"ok"}`. It checks HTTP process liveness and makes no dependency calls. |
 | `GET /api/readiness` | Separate operational check. HTTP 200 with `status: "ready"` when both PostgreSQL and Redis respond. HTTP 503 with `status: "not_ready"` if either is unavailable or during shutdown. Dependency check results are limited to `ok` or `unavailable`. |
+| `GET /api/score-readiness` | HTTP 200 `{"status":"ready"}` when PostgreSQL is available and the API is accepting connections. HTTP 503 `{"status":"not_ready"}` if PostgreSQL is unavailable or the process is draining. The production proxy uses this check to keep public scores routable during Redis recovery. |
 
 The Next.js shell uses a same-origin health bridge. It validates the upstream liveness response against the shared Zod schema and returns HTTP 503 if that upstream is unavailable or invalid. Its API origin is configured only on the server.
 
