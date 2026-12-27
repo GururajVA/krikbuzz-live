@@ -144,6 +144,8 @@ pnpm build
 
 For `pnpm test:integration` and `pnpm test:e2e`, set `TEST_DATABASE_URL` to a dedicated migrated and seeded test database and `TEST_REDIS_URL` to a test Redis service. Integration covers readiness, BullMQ, auth, concurrent simulation, durable history, scorecard reconstruction, and a real simulator restart. After building, run `pnpm exec playwright install chromium` once and `pnpm test:e2e` to verify the mobile match feed and authentication flows.
 
+For the Free AI integration suite, start a disposable Redis 8 instance with `redis-server --appendonly yes --appendfsync always`. The tests verify that each admitted reservation reaches the append-only file, and this test setting keeps the rolling-quota cases fast. The production Redis service keeps its existing AOF configuration.
+
 With isolated PostgreSQL and Redis configured through the same test environment variables, run the full cadence WebSocket benchmark with the command below. Keep any other simulator off that test database. The harness starts two API processes and the outbox relay, writes real deliveries using the production transaction and compares every client's receipt against the committed sequences and commit timing bracket.
 
 ```sh

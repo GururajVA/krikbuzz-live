@@ -1,6 +1,7 @@
 import { chatRequestSchema } from '@krikbuzz/shared';
 import { Writable } from 'node:stream';
 import { expect, test, vi } from 'vitest';
+import { createAIProvider } from '../src/ai/provider.js';
 import { createModerationProvider, createModerationService } from '../src/chat/moderation.js';
 import pino from 'pino';
 
@@ -40,8 +41,7 @@ test('sends Gemini multilingual and hostile text in a separate untrusted user me
     return Response.json({ promptFeedback: { blockReason: 'SAFETY' } });
   };
   const provider = createModerationProvider(
-    { AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' },
-    transport,
+    createAIProvider({ AI_PROVIDER: 'gemini', GEMINI_API_KEY: 'test-key' }, transport),
   );
   await expect(createModerationService(provider, logger, 500, 1)(text)).resolves.toEqual({
     verdict: 'reject',
@@ -69,8 +69,7 @@ test('requests a strict JSON schema from Groq and accepts a schema-valid verdict
     });
   };
   const provider = createModerationProvider(
-    { AI_PROVIDER: 'groq', GROQ_API_KEY: 'test-key' },
-    transport,
+    createAIProvider({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'test-key' }, transport),
   );
   await expect(createModerationService(provider, logger, 500, 1)(text)).resolves.toEqual({
     verdict: 'allow',
@@ -104,8 +103,10 @@ test('fails closed on invalid categories, unexpected fields, provider errors and
     await expect(moderate(privateText)).rejects.toMatchObject(unavailable);
   }
   const provider = createModerationProvider(
-    { AI_PROVIDER: 'groq', GROQ_API_KEY: 'test-key' },
-    async () => new Response(privateText, { status: 429 }),
+    createAIProvider(
+      { AI_PROVIDER: 'groq', GROQ_API_KEY: 'test-key' },
+      async () => new Response(privateText, { status: 429 }),
+    ),
   );
   await expect(createModerationService(provider, audit, 500, 1)(privateText)).rejects.toMatchObject(
     unavailable,

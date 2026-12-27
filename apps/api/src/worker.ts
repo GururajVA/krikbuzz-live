@@ -1,14 +1,11 @@
-import {
-  createFreeGroqAdmission,
-  holdEditorialRequests,
-  reserveEditorialRequest,
-} from './ai/admission.js';
+import { holdEditorialRequests, reserveEditorialRequest } from './ai/admission.js';
+import { createFreeGroqAdmission, guardFreeGroqProvider } from './ai/free-groq.js';
 import { startIntelligenceWorker } from './ai/jobs.js';
 import { createAIProvider } from './ai/provider.js';
 import { createAIRunner } from './ai/runtime.js';
 import { recordEditorialUsage } from './ai/usage.js';
 import { createDatabase } from './platform/database.js';
-import { readWorkerEnvironment } from './platform/env.js';
+import { readFreeGroqBudget, readWorkerEnvironment } from './platform/env.js';
 import { createLogger } from './platform/logger.js';
 import { createFoundationWorker } from './platform/queue.js';
 import { closeRedisConnection, createRedisConnection } from './platform/redis.js';
@@ -18,26 +15,36 @@ import { startPushWorker } from './push/worker.js';
 
 function start(): void {
   const env = readWorkerEnvironment();
+  const budget = env.AI_GROQ_FREE_MODE ? readFreeGroqBudget() : undefined;
   const logger = createLogger('krikbuzz-worker', env.LOG_LEVEL);
   const redis = createRedisConnection(env.REDIS_URL, 'worker', logger);
   const aiRedis = createRedisConnection(env.REDIS_URL, 'producer', logger);
   const database = createDatabase(env.DATABASE_URL);
-  const provider = createAIProvider(env);
+  const configuredModel = createAIProvider(env);
+  const quota =
+    budget && configuredModel ? createRedisConnection(env.REDIS_URL, 'quota', logger) : undefined;
+  const provider =
+    quota && configuredModel
+      ? guardFreeGroqProvider(
+          configuredModel,
+          createFreeGroqAdmission(quota, env.REALTIME_CHANNEL_PREFIX, budget),
+          logger,
+          (attempt) => recordEditorialUsage(database, attempt, undefined, undefined),
+        )
+      : configuredModel;
+  void quota?.connect().catch(() => undefined);
   const fallback =
     env.AI_FALLBACK_PROVIDER !== env.AI_PROVIDER
       ? createAIProvider({ ...env, AI_PROVIDER: env.AI_FALLBACK_PROVIDER })
       : undefined;
-  const freeGroq = env.AI_GROQ_FREE_MODE
-    ? createFreeGroqAdmission(aiRedis, env.REALTIME_CHANNEL_PREFIX)
-    : undefined;
   const budgetKey = (name: string) => `${env.REALTIME_CHANNEL_PREFIX}:ai:background:${name}`;
   const run = createAIRunner(
     provider,
     logger,
     env.AI_TIMEOUT_MS,
     env.AI_JOB_CONCURRENCY,
-    freeGroq
-      ? () => freeGroq.reserve('editorial')
+    quota
+      ? async () => true
       : (candidate) =>
           reserveEditorialRequest(
             aiRedis,
@@ -50,6 +57,7 @@ function start(): void {
     {
       ...(fallback ? { fallback } : {}),
       async onAttempt(attempt) {
+        if (quota) return; // The Free transport meters actual dispatches, including chat and Ask.
         const gemini = attempt.provider.name === 'gemini';
         await Promise.all([
           recordEditorialUsage(
@@ -59,13 +67,11 @@ function start(): void {
             gemini ? env.AI_GEMINI_OUTPUT_USD_PER_MILLION : env.AI_GROQ_OUTPUT_USD_PER_MILLION,
           ),
           attempt.reason === 'rate_limit'
-            ? freeGroq
-              ? freeGroq.cooldown(attempt.retryAfterSeconds ?? 60)
-              : holdEditorialRequests(
-                  aiRedis,
-                  budgetKey(attempt.provider.name),
-                  attempt.retryAfterSeconds ?? 60,
-                )
+            ? holdEditorialRequests(
+                aiRedis,
+                budgetKey(attempt.provider.name),
+                attempt.retryAfterSeconds ?? 60,
+              )
             : undefined,
         ]);
       },
@@ -77,7 +83,8 @@ function start(): void {
     prefix: env.REALTIME_CHANNEL_PREFIX,
     logger,
     concurrency: env.AI_JOB_CONCURRENCY,
-    includeFallbacks: !freeGroq && Boolean(provider || fallback),
+    includeFallbacks: !env.AI_GROQ_FREE_MODE && Boolean(provider || fallback),
+    freeMode: env.AI_GROQ_FREE_MODE,
     batchSize: env.AI_COMMENTARY_BATCH_SIZE,
     batchWaitMs: provider || fallback ? env.AI_COMMENTARY_BATCH_WAIT_MS : 0,
     run,
@@ -92,6 +99,7 @@ function start(): void {
       await Promise.all([
         closeRedisConnection(redis),
         closeRedisConnection(aiRedis),
+        quota && closeRedisConnection(quota),
         database.$disconnect(),
       ]);
     }

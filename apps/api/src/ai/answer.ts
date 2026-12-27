@@ -209,11 +209,10 @@ export async function answerMatch(question: string, snapshot: Snapshot, run: AIR
         question,
         evidence: {
           sequence: snapshot.seq,
-          innings: snapshot.innings.map(({ ball, overs }) => ({
+          innings: snapshot.innings.map(({ ball }) => ({
             total: ball.innings,
             target: ball.scorecard.target,
             result: ball.result,
-            overs,
             runRate: ball.scorecard.currentRunRate,
             requiredRate: ball.scorecard.requiredRunRate,
           })),

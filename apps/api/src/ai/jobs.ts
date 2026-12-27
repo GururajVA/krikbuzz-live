@@ -102,6 +102,7 @@ export async function finishIntelligenceJob(
   job: Job,
   update: WithoutRevision<IntelligenceFrame>,
   reason?: AIFailure,
+  archiveFallback = false,
 ) {
   return database.$transaction(async (tx) => {
     const [row] = await tx.$queryRaw<{ hasResult: boolean }[]>`
@@ -127,14 +128,13 @@ export async function finishIntelligenceJob(
     `;
     if (!head) throw new Error('Unable to allocate an intelligence revision.');
     const event = intelligenceFrameSchema.parse({ ...update, revision: Number(head.revision) });
-    const generated = event.source === 'generated';
     await tx.intelligenceJob.update({
       where: key,
       data: {
         result: event,
         leaseToken: null,
         leaseUntil: null,
-        ...(generated
+        ...(event.source === 'generated' || archiveFallback
           ? { completedAt: new Date() }
           : { availableAt: new Date(Date.now() + retrySeconds(job.attempts, reason) * 1000) }),
       },
@@ -166,19 +166,32 @@ function sourceIdentity(ball: Awaited<ReturnType<typeof loadSource>>) {
   };
 }
 
-export async function processIntelligenceJob(database: Database, job: Job, run: AIRunner) {
+const factualOnly: AIRunner = async () => ({ ok: false, reason: 'budget' });
+const commentaryFreshMs = 2 * 60_000;
+const summaryFreshMs = 15 * 60_000;
+
+export async function processIntelligenceJob(
+  database: Database,
+  job: Job,
+  run: AIRunner,
+  freeMode = false,
+) {
   const ball = await loadSource(database, job);
   const identity = sourceIdentity(ball);
+  const freshMs = job.kind === 'commentary' ? commentaryFreshMs : summaryFreshMs;
+  const planner =
+    freeMode && Date.now() - Date.parse(ball.occurredAt) > freshMs ? factualOnly : run;
   if (job.kind === 'commentary') {
-    const plan = await planCommentary(ball, run);
+    const plan = await planCommentary(ball, planner);
     return finishIntelligenceJob(
       database,
       job,
       { ...identity, type: 'commentary', source: plan.source, text: plan.text },
       'reason' in plan ? plan.reason : undefined,
+      freeMode,
     );
   }
-  const plan = await planSummary(ball, run);
+  const plan = await planSummary(ball, planner);
   return finishIntelligenceJob(
     database,
     job,
@@ -190,6 +203,7 @@ export async function processIntelligenceJob(database: Database, job: Job, run: 
       highlights: plan.highlights,
     },
     'reason' in plan ? plan.reason : undefined,
+    freeMode,
   );
 }
 
@@ -197,6 +211,7 @@ export async function processCommentaryBatch(
   database: Database,
   jobs: readonly Job[],
   run: AIRunner,
+  freeMode = false,
 ) {
   const matchId = jobs[0]?.matchId;
   if (!matchId) return [];
@@ -215,7 +230,12 @@ export async function processCommentaryBatch(
       throw new Error('Commentary job source does not match its delivery.');
     return ball;
   });
-  const plans = await planCommentaryBatch(balls, run);
+  // A recovered queue keeps every delivery and factual line. Spend Free quota
+  // on live batches, and complete fallback jobs after one pass.
+  const cutoff = Date.now() - commentaryFreshMs;
+  const planner =
+    freeMode && balls.some(({ occurredAt }) => Date.parse(occurredAt) < cutoff) ? factualOnly : run;
+  const plans = await planCommentaryBatch(balls, planner);
   const updates = [];
   for (const [index, ball] of balls.entries()) {
     const plan = plans[index]!;
@@ -230,13 +250,14 @@ export async function processCommentaryBatch(
           text: plan.text,
         },
         plan.source === 'fallback' ? plan.reason : undefined,
+        freeMode,
       ),
     );
   }
   return updates;
 }
 
-async function recordBacklog(database: Database, logger: Logger) {
+async function recordBacklog(database: Database, logger: Logger, includeFallbacks: boolean) {
   const [row] = await database.$queryRaw<
     { pending: number; ready: number; provisional: number; oldestDueAt: Date | null }[]
   >`
@@ -244,7 +265,11 @@ async function recordBacklog(database: Database, logger: Logger) {
       count(*) FILTER (WHERE available_at <= clock_timestamp())::int AS ready,
       count(*) FILTER (WHERE result IS NOT NULL)::int AS provisional,
       min(available_at) FILTER (WHERE available_at <= clock_timestamp()) AS "oldestDueAt"
-    FROM (SELECT available_at, result FROM intelligence_jobs WHERE completed_at IS NULL ORDER BY available_at LIMIT 10001) AS backlog
+    FROM (
+      SELECT available_at, result FROM intelligence_jobs WHERE completed_at IS NULL
+      ${includeFallbacks ? Prisma.empty : Prisma.sql`AND result IS NULL`}
+      ORDER BY available_at LIMIT 10001
+    ) AS backlog
   `;
   logger.info(row ?? {}, 'Intelligence job backlog (counts capped at 10001)');
 }
@@ -257,6 +282,7 @@ export function startIntelligenceWorker(options: {
   concurrency: number;
   run: AIRunner;
   includeFallbacks: boolean;
+  freeMode?: boolean;
   batchSize?: number;
   batchWaitMs?: number;
 }) {
@@ -285,8 +311,8 @@ export function startIntelligenceWorker(options: {
           continue;
         }
         const updates = summary
-          ? [await processIntelligenceJob(database, summary, run)]
-          : await processCommentaryBatch(database, jobs, run);
+          ? [await processIntelligenceJob(database, summary, run, options.freeMode)]
+          : await processCommentaryBatch(database, jobs, run, options.freeMode);
         // Reconciliation reads through the latest revision. One nudge covers the batch.
         const update = updates.filter((item) => item !== undefined).at(-1);
         const matchId = summary?.matchId ?? jobs[0]?.matchId;
@@ -309,7 +335,7 @@ export function startIntelligenceWorker(options: {
   async function monitor() {
     while (!stopping.signal.aborted) {
       try {
-        await recordBacklog(database, logger);
+        await recordBacklog(database, logger, options.includeFallbacks);
       } catch {
         logger.warn('Intelligence backlog sampling unavailable');
       }

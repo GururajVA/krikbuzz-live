@@ -1,12 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import {
-  AIProviderError,
-  createAIProvider,
-  selectionSchema,
-  type AIConfig,
-} from '../ai/provider.js';
+import { AIProviderError, selectionSchema, type AIProvider } from '../ai/provider.js';
 import { ApiError } from '../http/errors.js';
 
 const rejectedCategory = z.enum([
@@ -43,10 +38,8 @@ const jsonSchema = selectionSchema({
 });
 
 export function createModerationProvider(
-  config: AIConfig,
-  http: typeof fetch = fetch,
+  provider: AIProvider | undefined,
 ): ModerationProvider | undefined {
-  const provider = createAIProvider(config, http);
   if (!provider) return undefined;
   return {
     name: provider.name,
@@ -71,7 +64,6 @@ export function createModerationService(
   timeout: number,
   concurrency: number,
   admit: () => Promise<boolean> = async () => true,
-  onRateLimit?: (seconds: number) => Promise<void>,
 ) {
   let active = 0;
   return async (text: string) => {
@@ -121,19 +113,16 @@ export function createModerationService(
       return decision;
     } catch (error) {
       if (error instanceof ApiError) throw error;
-      if (onRateLimit && error instanceof AIProviderError && error.reason === 'rate_limit') {
-        await onRateLimit(error.retryAfterSeconds ?? 60).catch(() =>
-          logger.warn('Chat moderation quota cooldown could not be recorded'),
-        );
-      }
       logger.warn(
         {
           provider: provider.name,
           reason: signal.aborted
             ? 'timeout'
-            : error instanceof z.ZodError || error instanceof SyntaxError
-              ? 'invalid_output'
-              : 'provider_failure',
+            : error instanceof AIProviderError
+              ? error.reason
+              : error instanceof z.ZodError || error instanceof SyntaxError
+                ? 'invalid_output'
+                : 'provider_failure',
           elapsedMs: Math.round(performance.now() - started),
         },
         'Chat moderation unavailable',

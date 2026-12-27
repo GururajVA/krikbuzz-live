@@ -188,14 +188,25 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - The reduced profile uses one API replica, a 2,750 ms target, one editorial worker slot and a shared rolling Groq Free quota. Quota and cooldown checks passed against local Redis. Score writes continued, fallback retained its factual source label and moderation failed closed. Full local verification passed 29 unit, 40 integration and 18 Chromium tests, lint, strict types and the production build. Both Compose variants and Caddy upstreams were validated offline. An additional reduced-profile runtime rehearsal stopped at Docker Desktop's manual-pause check before containers started. The previous 50-client results remain recorded. [Test report](TEST_REPORT.md#prompt-13g-a2-local-ci-recovery) · [Performance report](PERFORMANCE_REPORT.md#prompt-13d-websocket-regression).
 - Replaced the paid recommendation with a conditional Google Cloud Free Trial, with Azure for Students as a no-card fallback. In the CPU model test, warm commentary passed for six balls, but the summary fell back and moderation incorrectly approved an instruction override. Keep the local model out of the release. Public hosting, account eligibility, hosted capacity and continuous genuine AI generation remain unverified. [Zero-cost review](HOSTING_COSTS.md#zero-cost-deployment-qualification).
 
+## Prompt 13G-B — Submitted Azure release
+
+- Application commit `72818c3` passed both GitHub Actions jobs and was deployed to the Malaysia West Azure for Students VM with one API/WebSocket replica. Hosted verification covered public HTTPS/WSS, autonomous scoring, engagement and restart persistence. The provider stayed unconfigured. The user confirmed submission after publishing documentation commit `989dc8e`. [Published release verification](https://github.com/GururajVA/krikbuzz-live/blob/989dc8e/ARCHITECTURE.md#release-verification).
+
+## Prompt 13H-A — Local zero-cost production AI readiness
+
+- Added shared rolling minute and day limits for Groq Free requests and tokens, AOF-confirmed admission on a dedicated Redis connection and separate chat, Ask, commentary and summary allocations. Dispatch accounting now includes interactive calls. The production overlay passes one quota configuration to the API, optional replica and worker and keeps its key out of the standalone diagnostic.
+- Free editorial jobs keep genuine plans when a fresh dispatch succeeds. Other deliveries and summaries keep labeled factual results without repeated provider work. The worker drains old jobs with factual rendering, and the API retains deterministic grounded Ask and fail-closed chat. No schema migration or public API change is required.
+- Rechecked legitimate free options. Groq supports bounded interactive use and editorial sampling. Cloudflare Clef-flash may fit the full commentary workload with compact inputs. Adapter compatibility, eligibility, metering and quality remain unverified. Existing CPU results do not qualify the Azure VM for local inference. [Capacity review](HOSTING_COSTS.md#prompt-13h-a-production-ai-capacity).
+- Strict types, lint, formatting, production build, both Compose configurations, 31 unit tests, 43 integration tests and two focused Chromium journeys passed. The initial full integration run failed relay acknowledgment despite delivering all 600 pairs. The isolated real-time run and full rerun passed the same acknowledgment assertion. [Verification record](TEST_REPORT.md#prompt-13h-a-local-ai-readiness).
+- The [post-approval rollout](OPERATIONS.md#prompt-13h-a-free-ai-rollout-after-approval) requires a private production key, current limits for the existing Free organization and separate permission for publication and rollout. This phase used no live provider requests and left the public deployment outside testing.
+
 ## Pending
 
-- Obtain review of the local CI corrections before publication. Public `e33cc99` still records both failed CI attempts. Require green verification on the actual release SHA before opening the public deployment gate.
+- Review the local 13H-A changes and confirm the competition permits updates before publication or rollout.
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
 - Confirm sustained provider capacity, run hosted AI smoke tests with the release configuration and repeat the 50-client WebSocket acceptance run through the public ingress.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
-- Privately qualify a no-charge account or existing compatible host within ₹0. Obtain deployment approval before creating resources. Configure public DNS, credentials and a covered backup destination, then verify the public URL and observe availability through the evaluation period.
-- Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
+- Observe the submitted Azure release through the evaluation period and qualify an off-host backup destination within the Student credit budget.
 
 ## Source-dependent blockers
 

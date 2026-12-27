@@ -1,14 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
-import { createFreeGroqAdmission, reserveAIRequest } from './ai/admission.js';
+import { reserveAIRequest } from './ai/admission.js';
+import { createFreeGroqAdmission, guardFreeGroqProvider } from './ai/free-groq.js';
 import { createAIProvider } from './ai/provider.js';
 import { createAIRunner } from './ai/runtime.js';
+import { recordEditorialUsage } from './ai/usage.js';
 import { createAuthRouter } from './auth/router.js';
 import { createModerationProvider, createModerationService } from './chat/moderation.js';
 import { createMatchesRouter } from './matches/router.js';
 import { createDatabase } from './platform/database.js';
-import { readEnvironment } from './platform/env.js';
+import { readEnvironment, readFreeGroqBudget } from './platform/env.js';
 import { createLogger } from './platform/logger.js';
 import { createPostgresCheck, createReadinessCheck } from './platform/readiness.js';
 import { closeRedisConnection, createRedisConnection } from './platform/redis.js';
@@ -18,22 +20,33 @@ import { readPushConfiguration } from './push/config.js';
 
 async function start(): Promise<void> {
   const env = readEnvironment();
+  const budget = env.AI_GROQ_FREE_MODE ? readFreeGroqBudget() : undefined;
   const logger = createLogger('krikbuzz-api', env.LOG_LEVEL);
   const db = createDatabase(env.DATABASE_URL);
   const redis = createRedisConnection(env.REDIS_URL, 'api', logger);
   const subscriber = createRedisConnection(env.REDIS_URL, 'subscriber', logger);
   const signingSecret = env.JWT_SECRET ?? randomBytes(32).toString('base64url');
-  const freeGroq = env.AI_GROQ_FREE_MODE
-    ? createFreeGroqAdmission(redis, env.REALTIME_CHANNEL_PREFIX)
-    : undefined;
-  const provider = createModerationProvider(env);
+  const configuredModel = createAIProvider(env);
+  const quota =
+    budget && configuredModel ? createRedisConnection(env.REDIS_URL, 'quota', logger) : undefined;
+  const model =
+    quota && configuredModel
+      ? guardFreeGroqProvider(
+          configuredModel,
+          createFreeGroqAdmission(quota, env.REALTIME_CHANNEL_PREFIX, budget),
+          logger,
+          (attempt) => recordEditorialUsage(db, attempt, undefined, undefined),
+        )
+      : configuredModel;
+  void quota?.connect().catch(() => undefined);
+  const provider = createModerationProvider(model);
   const run = createAIRunner(
-    createAIProvider(env),
+    model,
     logger,
     env.AI_TIMEOUT_MS,
     env.AI_ASK_CONCURRENCY,
-    freeGroq
-      ? () => freeGroq.reserve('ask')
+    quota
+      ? async () => true
       : async () =>
           (
             await reserveAIRequest(
@@ -42,19 +55,14 @@ async function start(): Promise<void> {
               env.AI_ASK_REQUESTS_PER_MINUTE,
             )
           ).allowed,
-    freeGroq && {
-      async onAttempt({ reason, retryAfterSeconds }) {
-        if (reason === 'rate_limit') await freeGroq.cooldown(retryAfterSeconds ?? 60);
-      },
-    },
   );
   const moderate = createModerationService(
     provider,
     logger,
     env.CHAT_MODERATION_TIMEOUT_MS,
     env.CHAT_MODERATION_CONCURRENCY,
-    freeGroq
-      ? () => freeGroq.reserve('chat')
+    quota
+      ? async () => true
       : async () =>
           (
             await reserveAIRequest(
@@ -63,7 +71,6 @@ async function start(): Promise<void> {
               env.CHAT_MODERATION_REQUESTS_PER_MINUTE,
             )
           ).allowed,
-    freeGroq?.cooldown,
   );
   logger.info({ provider: provider?.name ?? 'unconfigured' }, 'Chat moderation configuration');
   let shuttingDown = false;
@@ -106,6 +113,7 @@ async function start(): Promise<void> {
       db.$disconnect(),
       closeRedisConnection(redis),
       closeRedisConnection(subscriber),
+      quota && closeRedisConnection(quota),
     ]);
     if (results.some((result) => result.status === 'rejected')) {
       throw new Error('A dependency did not shut down cleanly');

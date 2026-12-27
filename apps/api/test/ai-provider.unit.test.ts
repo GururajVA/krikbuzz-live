@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { createAIProvider, selectionSchema } from '../src/ai/provider.js';
+import { readFreeGroqBudget, readWorkerEnvironment } from '../src/platform/env.js';
 
 const request = {
   name: 'metering_probe',
@@ -45,4 +46,51 @@ test('reports the provider Retry-After without treating an HTTP 429 as a metered
     retryAfterSeconds: 125,
   });
   expect(meter).not.toHaveBeenCalled();
+});
+
+test('uses the Groq daily reset when the provider reports exhausted requests', async () => {
+  const provider = createAIProvider(
+    { AI_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' },
+    async () =>
+      new Response(undefined, {
+        status: 429,
+        headers: {
+          'Retry-After': '2',
+          'x-ratelimit-remaining-requests': '0',
+          'x-ratelimit-reset-requests': '2h3m4.4s',
+          'x-ratelimit-remaining-tokens': '1000',
+          'x-ratelimit-reset-tokens': '50s',
+        },
+      }),
+  );
+  await expect(provider!.generate(request, new AbortController().signal)).rejects.toMatchObject({
+    reason: 'rate_limit',
+    retryAfterSeconds: 7_385,
+  });
+});
+
+test('Free configuration permits lower caps and rejects a larger cap or unqualified model', () => {
+  expect(
+    readFreeGroqBudget({
+      AI_GROQ_FREE_REQUESTS_PER_DAY: '70',
+      AI_GROQ_FREE_TOKENS_PER_DAY: '120000',
+    }),
+  ).toEqual({
+    requestsPerMinute: 8,
+    requestsPerDay: 70,
+    tokensPerMinute: 7_200,
+    tokensPerDay: 120_000,
+  });
+  expect(() => readFreeGroqBudget({ AI_GROQ_FREE_TOKENS_PER_DAY: '200001' })).toThrow(
+    'AI_GROQ_FREE_TOKENS_PER_DAY',
+  );
+  expect(() =>
+    readWorkerEnvironment({
+      DATABASE_URL: 'postgresql://localhost/test',
+      REDIS_URL: 'redis://localhost',
+      AI_GROQ_FREE_MODE: 'true',
+      AI_PROVIDER: 'groq',
+      GROQ_MODEL: 'other-provider-model',
+    }),
+  ).toThrow('GROQ_MODEL');
 });

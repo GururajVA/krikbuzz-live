@@ -73,6 +73,35 @@ If data loss is suspected, keep the affected stream closed while restoring. A re
 
 The local production rehearsal passed 50 simultaneous clients through the trusted Caddy proxy for 120 autonomous deliveries. All 6,000 client-ball pairs arrived in order under one second, with a conservative maximum of 318.7 ms, and the verification replay passed. Over a 4.51-minute healthy post-restart database sample, 136 sequences were contiguous and the maximum gap was 2,023 ms. These samples include no public network hop or real AI traffic. Public TLS/WSS, credentialed vendor throughput, sustained availability, alert delivery and host restart remain release gates. [Test report](TEST_REPORT.md#unattended-operation-rehearsal), [performance report](PERFORMANCE_REPORT.md#unattended-operations-proxy-verification).
 
+## Prompt 13H-A Free AI rollout after approval
+
+This procedure applies to the local 13H-A candidate after competition updates are allowed. The submitted public instance still runs application release `72818c3` with no model provider key.
+
+1. In the existing Groq organization's [Limits dashboard](https://console.groq.com/settings/limits), confirm that the organization is still Free and check its current `openai/gpt-oss-20b` limits and remaining usage. The isolated Prompt 13F responses confirmed 100 requests/day and 8,000 tokens/minute at the time of that test. Groq's public table lists 10 requests/minute and 200,000 tokens/day for this Free model. Groq applies these limits to the organization, which can include other API keys. Reserve capacity for any other usage or keep this the only application using that allowance. When the account lists separate input and output minute limits, set the local combined token/minute cap no higher than either. Lower caps round workload budgets down. [Groq limits and headers](https://console.groq.com/docs/rate-limits) · [Credentialed evidence](TEST_REPORT.md#prompt-13f-credentialed-groq-verification).
+2. Provision a separate production key in the same confirmed Free organization. Enter it directly into the existing owner-only `.env.production` file on the VM, using a private editor. Retain mode `0600`. Keep the Prompt 13F diagnostic key confined to its isolated procedure. Set `AI_PROVIDER=groq`, `GROQ_MODEL=openai/gpt-oss-20b`, and `GROQ_API_KEY` privately. Set the four ceilings below to those values or lower according to the account and remaining capacity. Keep the zero-cost overlay applied and run Compose validation with `config --quiet`. The overlay withholds credentials from the standalone `provider-check` service.
+3. Use the approved revision and prebuilt images, preferably built off the small Azure VM. Record the previous image tag and take a verified PostgreSQL backup. Preserve the Compose project name, Azure static IP and DNS label, `PUBLIC_HOST`, and the PostgreSQL, Redis AOF and Caddy volumes. Once a rollout window is approved, recreate the API using `up -d --no-deps --no-build --wait api` with both production Compose files and the private env file. The sole gateway may briefly disconnect clients. They resume through PostgreSQL; the separate simulator keeps running. Verify health, trusted WSS, scoring and replay before recreating only `worker` with the same flags. If uninterrupted gateway service is required for the rollout, stage a tested second gateway and ingress cutover after checking VM headroom.
+4. Within the confirmed quota, use the ordinary public app to check approved chat, rejected chat excluded from history, and a grounded Ask response. Inspect sanitized dispatch records and `ai_usage_hours` for real provider usage. Wait for fresh commentary and an innings end and check `source: generated` and three grounded highlights. Preserve ordinary pacing and the shared quota; failures and missing usage count against it. Compare scoring progress and provider usage before and after. If verification fails, clear the provider selection and key privately or restore the previous image and config, then recreate only the affected API and worker. Keep the Redis volume. If it is lost, check actual organization usage before re-enabling or allow a full 24-hour admission window to pass.
+
+```dotenv
+AI_PROVIDER=groq
+GROQ_MODEL=openai/gpt-oss-20b
+AI_GROQ_FREE_REQUESTS_PER_MINUTE=8
+AI_GROQ_FREE_REQUESTS_PER_DAY=90
+AI_GROQ_FREE_TOKENS_PER_MINUTE=7200
+AI_GROQ_FREE_TOKENS_PER_DAY=180000
+```
+
+| Workload | Attempts per rolling day | Reserved share of daily tokens | Minimum spacing |
+| --- | ---: | ---: | --- |
+| Chat moderation | 65 | 108,000 (60%) | Per-user chat limits apply |
+| Ask classification | 10 | 36,000 (20%) | Per-caller Ask limits apply |
+| Commentary | 10 | 23,400 (13%) | Two hours |
+| Innings summaries | 5 | 12,600 (7%) | Four hours |
+
+Every admitted dispatch is charged to the shared rolling minute and day limits before generation. Redis confirms the reservation in its local append-only file on a dedicated quota connection. The minute uses a conservative UTF-8 prompt and schema reservation plus capped completion and provider framing. The day reconciles to reported usage, keeping the reservation if usage is missing. Groq remains the authority for server-side tokenization and organization usage. Background calls leave interactive minute headroom. A provider 429 cools all pools for its effective retry window. The hourly PostgreSQL meter records dispatched Free attempts by task and returned tokens. Response schema validation still determines whether results can be accepted.
+
+Free-mode commentary and summary jobs write a single terminal fallback when quota, freshness or provider validity prevents generation. Commentary batches containing a ball older than two minutes and summaries older than 15 minutes use factual rendering. Expiring leases recover faults before persistence. Completed results and ball history remain available, and old provisional fallbacks stay outside the Free worker's runnable backlog. A failed moderation decision never publishes chat. Known Ask questions continue on deterministic facts. [Local AI capacity review](HOSTING_COSTS.md#prompt-13h-a-production-ai-capacity).
+
 ## Prompt 13G-A public acceptance plan
 
 The ₹0 budget in Prompt 13G-A2 governs these gates. Account setup and provisioning require separate approval. [Zero-cost candidates and prerequisites](HOSTING_COSTS.md#zero-cost-deployment-qualification).

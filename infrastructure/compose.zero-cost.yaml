@@ -1,14 +1,22 @@
 # Apply after compose.production.yaml. Use a verified Groq Free organization or no AI key.
+x-groq-free: &groq-free
+  AI_GROQ_FREE_MODE: 'true'
+  AI_GROQ_FREE_REQUESTS_PER_MINUTE: ${AI_GROQ_FREE_REQUESTS_PER_MINUTE:-8}
+  AI_GROQ_FREE_REQUESTS_PER_DAY: ${AI_GROQ_FREE_REQUESTS_PER_DAY:-90}
+  AI_GROQ_FREE_TOKENS_PER_MINUTE: ${AI_GROQ_FREE_TOKENS_PER_MINUTE:-7200}
+  AI_GROQ_FREE_TOKENS_PER_DAY: ${AI_GROQ_FREE_TOKENS_PER_DAY:-180000}
+
 services:
   api:
-    environment:
-      AI_GROQ_FREE_MODE: 'true'
+    environment: &free-api
+      <<: *groq-free
       SIMULATION_INTERVAL_MS: '2750'
       AI_ASK_CONCURRENCY: '2'
       CHAT_MODERATION_CONCURRENCY: '2'
 
   api-replica:
     profiles: [replicas]
+    environment: *free-api
 
   simulator:
     environment:
@@ -16,10 +24,18 @@ services:
 
   worker:
     environment:
-      AI_GROQ_FREE_MODE: 'true'
+      <<: *groq-free
       AI_FALLBACK_PROVIDER: ''
       AI_JOB_CONCURRENCY: '1'
       AI_COMMENTARY_BATCH_WAIT_MS: '15000'
+
+  # The standalone diagnostic does not use runtime admission. Keep the
+  # production key in the guarded API and worker containers.
+  provider-check:
+    environment:
+      AI_PROVIDER: ''
+      GROQ_API_KEY: ''
+      GEMINI_API_KEY: ''
 
   proxy:
     environment:

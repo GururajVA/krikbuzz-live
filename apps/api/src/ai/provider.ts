@@ -23,9 +23,11 @@ export type AIProvider = {
   ): Promise<unknown>;
 };
 export type AIUsage = { inputTokens: number; outputTokens: number };
+export const verifiedGroqModel = 'openai/gpt-oss-20b';
+export const groqCompletionLimit = 768;
 export class AIProviderError extends Error {
   constructor(
-    readonly reason: 'rate_limit' | 'blocked' | 'invalid_output' | 'provider_failure',
+    readonly reason: 'budget' | 'rate_limit' | 'blocked' | 'invalid_output' | 'provider_failure',
     readonly retryAfterSeconds?: number,
   ) {
     super(reason);
@@ -88,9 +90,29 @@ const groqUsage = z.object({
 });
 
 function retryAfter(header: string | null) {
-  if (!header) return 60;
+  if (!header) return 0;
   const seconds = /^\d+$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1_000;
-  return Number.isFinite(seconds) ? Math.max(1, Math.min(86_400, Math.ceil(seconds))) : 60;
+  return Number.isFinite(seconds) ? Math.max(0, Math.ceil(seconds)) : 0;
+}
+
+function groqReset(header: string | null): number {
+  const duration = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/.exec(header ?? '');
+  if (!duration) return 0;
+  const [, days = '0', hours = '0', minutes = '0', seconds = '0'] = duration;
+  return Math.ceil(
+    Number(days) * 86_400 + Number(hours) * 3_600 + Number(minutes) * 60 + Number(seconds),
+  );
+}
+
+function rateLimitWait(headers: Headers, groq: boolean) {
+  const wait = retryAfter(headers.get('Retry-After'));
+  if (!groq) return Math.min(86_400, wait || 60);
+  const resets = ['requests', 'tokens'].map((dimension) =>
+    headers.get(`x-ratelimit-remaining-${dimension}`) === '0'
+      ? groqReset(headers.get(`x-ratelimit-reset-${dimension}`))
+      : 0,
+  );
+  return Math.min(86_400, Math.max(wait, ...resets) || 60);
 }
 
 function decodeGemini(payload: unknown): string {
@@ -127,7 +149,7 @@ export function createAIProvider(
   if (!name || !key) return undefined;
   const model = gemini
     ? (config.GEMINI_MODEL ?? 'gemini-2.5-flash-lite')
-    : (config.GROQ_MODEL ?? 'openai/gpt-oss-20b');
+    : (config.GROQ_MODEL ?? verifiedGroqModel);
   const url = gemini
     ? `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
     : 'https://api.groq.com/openai/v1/chat/completions';
@@ -161,7 +183,7 @@ export function createAIProvider(
               type: 'json_schema',
               json_schema: { name: request.name, strict: true, schema: request.schema },
             },
-            max_completion_tokens: 768,
+            max_completion_tokens: groqCompletionLimit,
             temperature: 0.1,
             ...(model.startsWith('openai/gpt-oss-') ? { reasoning_effort: 'low' } : {}),
           };
@@ -175,7 +197,7 @@ export function createAIProvider(
       if (!response.ok) {
         void response.body?.cancel().catch(() => undefined);
         if (response.status === 429)
-          throw new AIProviderError('rate_limit', retryAfter(response.headers.get('Retry-After')));
+          throw new AIProviderError('rate_limit', rateLimitWait(response.headers, !gemini));
         throw new AIProviderError('provider_failure');
       }
       const payload: unknown = await response.json();

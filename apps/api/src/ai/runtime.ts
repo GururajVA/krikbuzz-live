@@ -3,7 +3,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { AIProviderError, type AIProvider, type AIRequest, type AIUsage } from './provider.js';
 
-export type AIFailure = 'unconfigured' | 'busy' | 'budget' | 'timeout' | AIProviderError['reason'];
+export type AIFailure = 'unconfigured' | 'busy' | 'timeout' | AIProviderError['reason'];
 export type AIAttempt = {
   provider: AIProvider;
   task: string;
@@ -54,6 +54,10 @@ export function createAIRunner(
       );
       return { ok: true, value } as const;
     } catch (error) {
+      if (error instanceof AIProviderError && error.reason === 'budget') {
+        sent = false;
+        return { ok: false, reason: 'budget' } as const;
+      }
       const reason: AIFailure = signal?.aborted
         ? 'timeout'
         : error instanceof AIProviderError

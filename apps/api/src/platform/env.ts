@@ -1,5 +1,7 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
+import { freeGroqLimits } from '../ai/free-groq.js';
+import { verifiedGroqModel } from '../ai/provider.js';
 
 function hasProtocol(value: string, protocols: readonly string[]): boolean {
   try {
@@ -87,6 +89,7 @@ function validateFreeGroqMode(
     AI_GROQ_FREE_MODE: boolean;
     AI_PROVIDER?: string | undefined;
     AI_FALLBACK_PROVIDER?: string | undefined;
+    GROQ_MODEL?: string | undefined;
   },
   context: z.RefinementCtx,
 ) {
@@ -103,7 +106,36 @@ function validateFreeGroqMode(
       path: ['AI_FALLBACK_PROVIDER'],
       message: 'Leave the secondary provider unset in Free mode',
     });
+  if (env.GROQ_MODEL && env.GROQ_MODEL !== verifiedGroqModel)
+    context.addIssue({
+      code: 'custom',
+      path: ['GROQ_MODEL'],
+      message: 'Select the verified Groq model in Free mode',
+    });
 }
+
+const freeGroqBudgetSchema = z.object({
+  AI_GROQ_FREE_REQUESTS_PER_MINUTE: positiveInteger(
+    1,
+    freeGroqLimits.requestsPerMinute,
+    freeGroqLimits.requestsPerMinute,
+  ),
+  AI_GROQ_FREE_REQUESTS_PER_DAY: positiveInteger(
+    1,
+    freeGroqLimits.requestsPerDay,
+    freeGroqLimits.requestsPerDay,
+  ),
+  AI_GROQ_FREE_TOKENS_PER_MINUTE: positiveInteger(
+    1,
+    freeGroqLimits.tokensPerMinute,
+    freeGroqLimits.tokensPerMinute,
+  ),
+  AI_GROQ_FREE_TOKENS_PER_DAY: positiveInteger(
+    1,
+    freeGroqLimits.tokensPerDay,
+    freeGroqLimits.tokensPerDay,
+  ),
+});
 
 const optionalPrice = optionalSetting(
   z
@@ -205,6 +237,16 @@ export function readEnvironment(input: NodeJS.ProcessEnv = process.env) {
 
 export function readWorkerEnvironment(input: NodeJS.ProcessEnv = process.env) {
   return parseEnvironment(workerSchema, input);
+}
+
+export function readFreeGroqBudget(input: NodeJS.ProcessEnv = process.env) {
+  const budget = parseEnvironment(freeGroqBudgetSchema, input);
+  return {
+    requestsPerMinute: budget.AI_GROQ_FREE_REQUESTS_PER_MINUTE,
+    requestsPerDay: budget.AI_GROQ_FREE_REQUESTS_PER_DAY,
+    tokensPerMinute: budget.AI_GROQ_FREE_TOKENS_PER_MINUTE,
+    tokensPerDay: budget.AI_GROQ_FREE_TOKENS_PER_DAY,
+  };
 }
 
 export function readProviderEnvironment(input: NodeJS.ProcessEnv = process.env) {
