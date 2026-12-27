@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:net';
+import { createConnection, createServer, type Socket } from 'node:net';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +48,49 @@ export async function listenPort(server: ReturnType<typeof createServer>) {
   return address.port;
 }
 
+export async function dependencyFaultProxy(connectionUrl: string, defaultPort: number) {
+  const address = new URL(connectionUrl);
+  const target = { host: address.hostname, port: Number(address.port || defaultPort) };
+  const active = new Set<Socket>();
+  let available = true;
+  const server = createServer((socket) => {
+    if (!available) {
+      socket.destroy();
+      return;
+    }
+    const upstream = createConnection(target);
+    active.add(socket);
+    socket.once('close', () => {
+      active.delete(socket);
+      upstream.destroy();
+    });
+    upstream.once('close', () => socket.destroy());
+    socket.on('error', () => socket.destroy());
+    upstream.on('error', () => upstream.destroy());
+    socket.pipe(upstream).pipe(socket);
+  });
+  const port = await listenPort(server);
+  address.hostname = '127.0.0.1';
+  address.port = String(port);
+  const cut = () => {
+    available = false;
+    for (const socket of active) socket.destroy();
+  };
+  return {
+    url: address.href,
+    cut,
+    restore() {
+      available = true;
+    },
+    async close() {
+      cut();
+      const closed = once(server, 'close');
+      server.close();
+      await closed;
+    },
+  };
+}
+
 async function freePort() {
   const server = createServer();
   const port = await listenPort(server);
@@ -86,24 +129,42 @@ export async function startTestService(
     stdio: config.measure ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
   });
   let logs = '';
+  let redisWasReady = false;
+  let publicationDeferred = false;
+  let spawnError: string | undefined;
   const append = (chunk: Buffer) => {
     logs = (logs + chunk.toString()).slice(-2_500);
+    redisWasReady ||= logs.includes('"redisRole":"relay","msg":"Redis connection ready"');
+    publicationDeferred ||= logs.includes('Outbox publication deferred.');
   };
   child.stdout?.on('data', append);
   child.stderr?.on('data', append);
-  const exit = new Promise<void>((resolve) => {
-    child.once('exit', () => resolve());
-    child.once('error', () => resolve());
+  child.once('error', (error: NodeJS.ErrnoException) => {
+    spawnError = error.code ?? 'unknown';
   });
+  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+  function diagnostics() {
+    return {
+      kind,
+      exitCode: child.exitCode,
+      signal: child.signalCode,
+      spawnError,
+      redisWasReady,
+      publicationDeferred,
+    };
+  }
+  function assertRunning() {
+    if (spawnError || child.exitCode !== null || child.signalCode !== null)
+      throw new Error(`Test service stopped: ${JSON.stringify(diagnostics())}`);
+  }
   const stop = async () => {
-    child.kill();
-    await exit;
+    if (!spawnError && child.exitCode === null && child.signalCode === null) child.kill();
+    await closed;
   };
   try {
     await until(async () => {
       const ready = kind === 'server' ? 'API listening' : 'Outbox relay started';
-      if (child.exitCode !== null || child.signalCode !== null)
-        throw new Error(`${kind} stopped:\n${logs}`);
+      assertRunning();
       return logs.includes(ready) || undefined;
     }, 15_000);
     async function measure(command: 'start-measurement' | 'end-measurement') {
@@ -112,7 +173,19 @@ export async function startTestService(
       const [result] = await reply;
       return result as Record<string, unknown>;
     }
-    return { port, stop, measure };
+    async function waitForRelayRedis(timeout?: number) {
+      try {
+        await until(() => {
+          assertRunning();
+          return redisWasReady || undefined;
+        }, timeout);
+      } catch (error) {
+        throw new Error(`Relay Redis readiness failed: ${JSON.stringify(diagnostics())}`, {
+          cause: error,
+        });
+      }
+    }
+    return { port, stop, measure, diagnostics, assertRunning, waitForRelayRedis };
   } catch (error) {
     await stop();
     throw error;

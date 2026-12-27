@@ -81,6 +81,8 @@ export async function measureDelivery({
       assert.ok(item.status === 'fulfilled');
       return item.value;
     });
+    const relay = processes[gateways]!;
+    await relay.waitForRelayRedis();
     const ports = processes.slice(0, gateways).map(({ port }) => port);
     // Bound handshake concurrency without reducing simultaneous connected client count.
     for (let i = 0; i < clients; i += 32) {
@@ -155,16 +157,34 @@ export async function measureDelivery({
     });
     const expected = committed.map(({ seq }) => Number(seq));
     assert.equal(expected.length, balls);
+    const measuredRange = {
+      matchId: match.id,
+      seq: { gt: BigInt(baseline), lte: BigInt(last) },
+    };
     const countPublished = () =>
       database.matchEventOutbox.count({
         where: {
-          matchId: match.id,
-          seq: { gt: BigInt(baseline), lte: BigInt(last) },
+          ...measuredRange,
           publishedAt: { not: null },
         },
       });
-    await until(async () => (await countPublished()) === balls || undefined).catch(() => undefined);
+    await until(async () => {
+      relay.assertRunning();
+      return (await countPublished()) === balls || undefined;
+    }).catch(() => undefined);
     const outboxPublished = await countPublished();
+    let outboxFailure;
+    if (outboxPublished !== balls) {
+      const pending = await database.matchEventOutbox.findMany({
+        where: { ...measuredRange, publishedAt: null },
+        select: { seq: true, leaseUntil: true },
+        orderBy: { seq: 'asc' },
+      });
+      outboxFailure = {
+        relay: relay.diagnostics(),
+        pending: pending.map(({ seq, leaseUntil }) => ({ seq: Number(seq), leaseUntil })),
+      };
+    }
     await sleep(400);
     const upper: number[] = [];
     const observed: number[] = [];
@@ -265,6 +285,7 @@ export async function measureDelivery({
       outOfOrder,
       disconnected,
       outboxPublished,
+      outboxFailure,
       maxFrameBytes,
       accelerated,
       transactionMs: metrics(transactionDurations),
@@ -295,7 +316,7 @@ export function assertBenchmark(result: Awaited<ReturnType<typeof measureDeliver
   assert.equal(
     result.outboxPublished,
     result.balls,
-    'Unacknowledged outbox entries in the measured window',
+    `Unacknowledged outbox entries in the measured window${result.outboxFailure ? `: ${JSON.stringify(result.outboxFailure)}` : ''}`,
   );
   assert.deepEqual(
     [

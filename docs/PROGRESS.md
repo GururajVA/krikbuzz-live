@@ -200,6 +200,12 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Strict types, lint, formatting, production build, both Compose configurations, 31 unit tests, 43 integration tests and two focused Chromium journeys passed. The initial full integration run failed relay acknowledgment despite delivering all 600 pairs. The isolated real-time run and full rerun passed the same acknowledgment assertion. [Verification record](TEST_REPORT.md#prompt-13h-a-local-ai-readiness).
 - The [post-approval rollout](OPERATIONS.md#prompt-13h-a-free-ai-rollout-after-approval) requires a private production key, current limits for the existing Free organization and separate permission for publication and rollout. This phase used no live provider requests and left the public deployment outside testing.
 
+## Prompt 13H-A — Pre-release reliability review
+
+- Reproduced the benchmark's relay readiness gap with Redis intentionally unavailable to the relay. The original acknowledgment incident remains undetermined. The hardened harness waits for relay Redis readiness and captures lease and process evidence when acknowledgment falls short. Tested both failure before acknowledgment and an expired lease reclaimed by a second publisher.
+- Four original benchmark reruns and three focused 14-test reruns passed. The 47-case integration suite passed. At normal cadence all 30 outbox rows and 1,500 WebSocket pairs passed the strict checks. The local maximum was 98.4 ms. [Reliability evidence](TEST_REPORT.md#prompt-13h-a-pre-release-reliability-investigation).
+- Verified outage handling, workload isolation, terminal Free fallback through a worker restart and quota persistence across a real local Redis AOF restart and a new Node process. Prepared a post-approval rollout with an initial 18-attempt shared cap and bounded hosted verification. [Deployment checks](OPERATIONS.md#prompt-13h-a-free-ai-rollout-after-approval).
+
 ## Pending
 
 - Review the local 13H-A changes and confirm the competition permits updates before publication or rollout.

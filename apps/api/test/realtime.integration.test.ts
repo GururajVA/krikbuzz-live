@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
-import { createConnection, createServer, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { DeliveryOutcome } from '@krikbuzz/shared';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, expect, test, vi } from 'vitest';
 import WebSocket from 'ws';
 import { createDatabase } from '../src/platform/database.js';
 import { createLogger } from '../src/platform/logger.js';
@@ -14,10 +12,12 @@ import type { GeneratorInput } from '../src/matches/generator.js';
 import { advanceMatch, DELIVERY_INTERVAL_MS } from '../src/matches/simulation.js';
 import { scoreChannel } from '../src/realtime/channels.js';
 import { attachScoreGateway } from '../src/realtime/gateway.js';
+import { publishPending } from '../src/realtime/publication.js';
 import { assertBenchmark, measureDelivery } from '../test-support/realtime-load.js';
 import {
   collect,
   createTestMatch,
+  dependencyFaultProxy,
   listenPort,
   matchSocketUrl,
   startTestService,
@@ -61,49 +61,6 @@ function writer(publicId: string, completeCycles = false) {
   };
 }
 
-async function dependencyFaultProxy(connectionUrl: string, defaultPort: number) {
-  const address = new URL(connectionUrl);
-  const target = { host: address.hostname, port: Number(address.port || defaultPort) };
-  const active = new Set<Socket>();
-  let available = true;
-  const server = createServer((socket) => {
-    if (!available) {
-      socket.destroy();
-      return;
-    }
-    const upstream = createConnection(target);
-    active.add(socket);
-    socket.once('close', () => {
-      active.delete(socket);
-      upstream.destroy();
-    });
-    upstream.once('close', () => socket.destroy());
-    socket.on('error', () => socket.destroy());
-    upstream.on('error', () => upstream.destroy());
-    socket.pipe(upstream).pipe(socket);
-  });
-  const port = await listenPort(server);
-  address.hostname = '127.0.0.1';
-  address.port = String(port);
-  const cut = () => {
-    available = false;
-    for (const socket of active) socket.destroy();
-  };
-  return {
-    url: address.href,
-    cut,
-    restore() {
-      available = true;
-    },
-    async close() {
-      cut();
-      const closed = once(server, 'close');
-      server.close();
-      await closed;
-    },
-  };
-}
-
 test('delivers every ball to 50 simultaneous clients on two API processes within one second', async () => {
   const result = await measureDelivery({
     clients: 50,
@@ -114,6 +71,135 @@ test('delivers every ball to 50 simultaneous clients on two API processes within
   console.info(JSON.stringify({ websocketLoad: result }));
   assertBenchmark(result);
 }, 45_000);
+
+test('distinguishes relay startup from Redis readiness and later acknowledges every stored ball', async () => {
+  const proxy = await dependencyFaultProxy(services.redisUrl, 6379);
+  const match = await createTestMatch(database);
+  const prefix = `cold-relay-${randomUUID()}`;
+  const children: Awaited<ReturnType<typeof startTestService>>[] = [];
+  let client: ReturnType<typeof collect> | undefined;
+  const acknowledgments = () =>
+    database.matchEventOutbox.findMany({
+      where: { matchId: match.id },
+      orderBy: { seq: 'asc' },
+      select: { seq: true, publishedAt: true, leaseToken: true },
+    });
+  try {
+    proxy.cut();
+    const relay = await startTestService('relay', { ...services, prefix, redisUrl: proxy.url });
+    children.push(relay);
+    const api = await startTestService('server', { ...services, prefix });
+    children.push(api);
+    client = collect(matchSocketUrl(api.port, match.publicId, 0));
+    await client.ready;
+    await expect(relay.waitForRelayRedis(200)).rejects.toThrow('Relay Redis readiness failed');
+
+    const write = writer(match.publicId);
+    await write();
+    await write();
+    await until(() => client!.messages.length === 2 || undefined);
+    expect(client.messages.map(({ seq }) => seq)).toEqual([1, 2]);
+    expect(await acknowledgments()).toEqual([
+      { seq: 1n, publishedAt: null, leaseToken: null },
+      { seq: 2n, publishedAt: null, leaseToken: null },
+    ]);
+
+    proxy.restore();
+    await relay.waitForRelayRedis();
+    await until(
+      async () =>
+        (await acknowledgments()).every(({ publishedAt }) => publishedAt !== null) || undefined,
+    );
+    expect(await acknowledgments()).toEqual([
+      { seq: 1n, publishedAt: expect.any(Date), leaseToken: null },
+      { seq: 2n, publishedAt: expect.any(Date), leaseToken: null },
+    ]);
+    expect(client.messages.map(({ seq }) => seq)).toEqual([1, 2]);
+  } finally {
+    client?.socket.terminate();
+    await Promise.allSettled(children.map(({ stop }) => stop()));
+    await proxy.close();
+    await match.remove();
+  }
+});
+
+test('leaves a failed publish leased and fences a late acknowledgment after another relay reclaims it', async () => {
+  const match = await createTestMatch(database);
+  const prefix = `lease-fence-${randomUUID()}`;
+  const first = createRedisConnection(services.redisUrl, 'relay', logger);
+  const second = createRedisConnection(services.redisUrl, 'relay', logger);
+  const subscriber = createRedisConnection(services.redisUrl, 'subscriber', logger);
+  const channel = scoreChannel(prefix, match.id);
+  const notices: string[] = [];
+  const rowKey = { matchId_seq: { matchId: match.id, seq: 1n } };
+  const read = () => database.matchEventOutbox.findUniqueOrThrow({ where: rowKey });
+  const expire = () =>
+    database.matchEventOutbox.update({ where: rowKey, data: { leaseUntil: new Date(0) } });
+  let resume = () => {};
+  const held = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  let lateAck: Promise<number> | undefined;
+  try {
+    await Promise.all([first.connect(), second.connect(), subscriber.connect()]);
+    subscriber.on('message', (_channel, message) => notices.push(message));
+    await subscriber.subscribe(channel);
+    await writer(match.publicId)();
+
+    const failing = first.pipeline();
+    vi.spyOn(failing, 'exec').mockResolvedValueOnce([
+      [new Error('controlled publish failure'), null],
+    ]);
+    vi.spyOn(first, 'pipeline').mockReturnValueOnce(failing);
+    await expect(publishPending(database, first, prefix)).rejects.toThrow(
+      'Redis did not acknowledge',
+    );
+    const failed = await read();
+    expect(failed).toMatchObject({
+      publishedAt: null,
+      leaseToken: expect.any(String),
+      leaseUntil: expect.any(Date),
+    });
+    expect(notices).toEqual([]);
+    expect(await publishPending(database, second, prefix)).toBe(0);
+    expect((await read()).leaseToken).toBe(failed.leaseToken);
+    await expire();
+
+    const delayed = first.pipeline();
+    const publish = delayed.exec.bind(delayed);
+    vi.spyOn(delayed, 'exec').mockImplementationOnce(async () => {
+      const result = await publish();
+      await held;
+      return result;
+    });
+    vi.spyOn(first, 'pipeline').mockReturnValueOnce(delayed);
+    lateAck = publishPending(database, first, prefix);
+    void lateAck.catch(() => undefined);
+    await until(() => notices.length === 1 || undefined);
+    const pending = await read();
+    expect(pending.leaseToken).not.toBe(failed.leaseToken);
+    expect(pending.publishedAt).toBeNull();
+    await expire();
+    expect(await publishPending(database, second, prefix)).toBe(1);
+    const acknowledged = await read();
+    expect(acknowledged).toMatchObject({
+      publishedAt: expect.any(Date),
+      leaseToken: null,
+      leaseUntil: null,
+    });
+
+    resume();
+    await expect(lateAck).resolves.toBe(0);
+    expect(await read()).toEqual(acknowledged);
+    await until(() => notices.length === 2 || undefined);
+    expect(notices).toEqual(Array(2).fill(JSON.stringify({ version: 1, seq: 1 })));
+  } finally {
+    resume();
+    await lateAck?.catch(() => undefined);
+    await Promise.all([first, second, subscriber].map(closeRedisConnection));
+    await match.remove();
+  }
+});
 
 test('recovers the last unpublished ball during Redis interruption and resumes on a restarted gateway', async () => {
   const proxy = await dependencyFaultProxy(services.redisUrl, 6379);

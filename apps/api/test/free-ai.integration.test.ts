@@ -6,7 +6,11 @@ import {
   freeGroqLimits,
   guardFreeGroqProvider,
 } from '../src/ai/free-groq.js';
-import { claimCommentaryBatch, processCommentaryBatch } from '../src/ai/jobs.js';
+import {
+  claimCommentaryBatch,
+  processCommentaryBatch,
+  startIntelligenceWorker,
+} from '../src/ai/jobs.js';
 import { createAIProvider, verifiedGroqModel, type AIRequest } from '../src/ai/provider.js';
 import { createAIRunner } from '../src/ai/runtime.js';
 import { createModerationProvider, createModerationService } from '../src/chat/moderation.js';
@@ -14,7 +18,12 @@ import { advanceMatch } from '../src/matches/simulation.js';
 import { createDatabase } from '../src/platform/database.js';
 import { createLogger } from '../src/platform/logger.js';
 import { closeRedisConnection, createRedisConnection } from '../src/platform/redis.js';
-import { createTestMatch, testServices } from '../test-support/realtime.js';
+import {
+  createTestMatch,
+  dependencyFaultProxy,
+  testServices,
+  until,
+} from '../test-support/realtime.js';
 
 const { databaseUrl, redisUrl } = testServices();
 const database = createDatabase(databaseUrl);
@@ -31,6 +40,7 @@ function quota(limits = freeGroqLimits) {
   const prefix = `free-ai-${randomUUID()}`;
   const key = `${prefix}:ai:groq-free`;
   return {
+    prefix,
     first: createFreeGroqAdmission(redis, prefix, limits),
     second: createFreeGroqAdmission(replica, prefix, limits),
     async age(seconds: number, workload?: string) {
@@ -260,6 +270,159 @@ test('counts an unexpectedly large measured response and pauses dispatch across 
     expect(onAttempt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ usage }));
     expect(await second.reserve('chat', 500)).toBeUndefined();
   } finally {
+    await close();
+  }
+});
+
+test('keeps admitted requests on client restart and prevents dispatch during a Redis outage', async () => {
+  const limits = { ...freeGroqLimits, requestsPerDay: 18 };
+  const { prefix, close } = quota(limits);
+  const match = await createTestMatch(database);
+  const proxy = await dependencyFaultProxy(redisUrl, 6379);
+  const firstClient = createRedisConnection(proxy.url, 'quota', logger);
+  const restartedClient = createRedisConnection(proxy.url, 'quota', logger);
+  const transport = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: '{"intent":"score"}' } }],
+      usage: { prompt_tokens: 80, completion_tokens: 10 },
+    }),
+  );
+  const provider = createAIProvider({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' }, transport)!;
+  const validIntent = z.object({ intent: z.literal('score') });
+  const buildRunner = (client: typeof firstClient) => {
+    const admission = createFreeGroqAdmission(client, prefix, limits);
+    const model = guardFreeGroqProvider(provider, admission, logger, async () => {});
+    return {
+      admission,
+      moderate: createModerationService(createModerationProvider(model), logger, 3_000, 1),
+      run: createAIRunner(model, logger, 3_000, 1, async () => true),
+    };
+  };
+  try {
+    await firstClient.connect();
+    const first = buildRunner(firstClient);
+    expect(await first.run(askRequest, validIntent)).toEqual({
+      ok: true,
+      value: { intent: 'score' },
+    });
+    expect(await first.admission.reserve('commentary', 500)).toBeDefined();
+    await closeRedisConnection(firstClient);
+
+    await restartedClient.connect();
+    const restarted = buildRunner(restartedClient);
+    proxy.cut();
+    await until(() => restartedClient.status !== 'ready' || undefined);
+    await expect(restarted.moderate('Nice shot.')).rejects.toMatchObject({
+      code: 'CHAT_MODERATION_UNAVAILABLE',
+      statusCode: 503,
+    });
+    expect(await restarted.run(askRequest, validIntent)).toEqual({ ok: false, reason: 'budget' });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(await advanceMatch(database, match.publicId)).toMatchObject({
+      status: 'committed',
+      ball: { seq: 1 },
+    });
+
+    proxy.restore();
+    await until(() => restartedClient.status === 'ready' || undefined);
+    expect(await restarted.admission.reserve('commentary', 500)).toBeUndefined();
+    expect(await restarted.run(askRequest, validIntent)).toEqual({
+      ok: true,
+      value: { intent: 'score' },
+    });
+    expect(await restarted.run(askRequest, validIntent)).toEqual({ ok: false, reason: 'budget' });
+    expect(transport).toHaveBeenCalledTimes(2);
+  } finally {
+    await Promise.all([firstClient, restartedClient].map(closeRedisConnection));
+    await proxy.close();
+    await match.remove();
+    await close();
+  }
+});
+
+test('drains commentary and summary jobs once under quota exhaustion across worker restarts', async () => {
+  const { first, prefix, close } = quota();
+  const match = await createTestMatch(database);
+  const transport = vi.fn<typeof fetch>(
+    async () => new Response(null, { status: 429, headers: { 'Retry-After': '120' } }),
+  );
+  const provider = createAIProvider({ AI_PROVIDER: 'groq', GROQ_API_KEY: 'fixture' }, transport)!;
+  const run = createAIRunner(
+    guardFreeGroqProvider(provider, first, logger, async () => {}),
+    logger,
+    3_000,
+    1,
+    async () => true,
+  );
+  const startWorker = () =>
+    startIntelligenceWorker({
+      database,
+      redis,
+      prefix,
+      logger,
+      run,
+      concurrency: 1,
+      includeFallbacks: false,
+      freeMode: true,
+      batchSize: 6,
+      batchWaitMs: 0,
+    });
+  const where = { matchId: match.id };
+  const deliver = (now: Date) =>
+    advanceMatch(database, match.publicId, {
+      now: () => now,
+      intervalMs: 2_750,
+      generate: ({ inningsNumber, state }) => ({
+        kind: inningsNumber === 1 ? 'legal' : 'wide',
+        source: 'bat',
+        boundary: 0,
+        runningRuns: 0,
+        dismissal:
+          inningsNumber === 1
+            ? { kind: 'bowled', batterId: state.strikerId!, fielderId: null }
+            : null,
+      }),
+    });
+  const workers: ReturnType<typeof startIntelligenceWorker>[] = [];
+  try {
+    const start = Date.now();
+    for (let index = 0; index < 24; index++)
+      expect(await deliver(new Date(start + index * 2_750))).toMatchObject({ status: 'committed' });
+    expect(await database.intelligenceJob.count({ where: { ...where, kind: 'commentary' } })).toBe(
+      24,
+    );
+    expect(
+      await database.intelligenceJob.count({ where: { ...where, kind: 'innings_summary' } }),
+    ).toBe(4);
+    const drain = () =>
+      until(
+        async () =>
+          (await database.intelligenceJob.count({ where: { ...where, completedAt: null } })) ===
+            0 || undefined,
+      );
+    const worker = startWorker();
+    workers.push(worker);
+    await drain();
+    await worker.close();
+
+    expect(await deliver(new Date(start + 24 * 2_750))).toMatchObject({
+      status: 'committed',
+      ball: { seq: 25 },
+    });
+    workers.push(startWorker());
+    await drain();
+    expect(
+      await database.intelligenceJob.count({
+        where: { ...where, attempts: 1, leaseToken: null, completedAt: { not: null } },
+      }),
+    ).toBe(29);
+    const results = await database.intelligenceUpdate.findMany({ where, select: { event: true } });
+    expect(results).toHaveLength(29);
+    for (const { event } of results) expect(event).toMatchObject({ source: 'fallback' });
+    expect(transport).toHaveBeenCalledTimes(1);
+  } finally {
+    await Promise.all(workers.map(({ close: stop }) => stop()));
+    await match.remove();
     await close();
   }
 });
