@@ -83,3 +83,28 @@ A new logical dump passed SHA-256 verification and restored successfully into an
 - The full local suites passed 27 unit, 37 integration and 18 Playwright tests. Formatting, strict type checks, the production workspace build, production Compose validation and three production image builds passed. The first lint overlapped Playwright and picked up generated trace JavaScript. Lint passed after the browser run completed.
 - The local 50-client, 120-ball benchmark delivered all 6,000 pairs in both runs, with exact cross-gateway replay. The initial run failed the conservative one-second check on 50 pairs with a 1,232.5 ms maximum. The unchanged rerun passed every pair with an 88.6 ms maximum and zero ordering or delivery errors. [Measurements](PERFORMANCE_REPORT.md#prompt-13d-websocket-regression).
 - Both pnpm dependency audits returned zero advisories. The redacted baseline-history and static browser asset scans reported zero secret findings. Hosted deployment, public load and uptime, live model calls and physical-device qualification were outside this run. [Security review](SECURITY_REVIEW.md#prompt-13d-follow-up) · [Known limitations](KNOWN_LIMITATIONS.md).
+
+## Prompt 13F credentialed Groq verification
+
+On December 27, 2026, the unchanged application code from `60ea682` passed a one-shot verification with Groq `openai/gpt-oss-20b` on a confirmed Free organization. The diagnostic and feature probe shared one transport counter capped at 12 dispatches. The feature probe used the existing routers, gateway, scoring transaction and job functions with a synthetic fixture in a disposable PostgreSQL database and a unique Redis namespace. The provider key was loaded from an ignored file only by the one-shot process. The continuously running worker stayed outside the test.
+
+| Check | Observed result |
+| --- | --- |
+| Diagnostic | Three HTTP 200 responses. The script validated two commentary plans, three summary selections and a question intent. |
+| Commentary | One request generated valid plans for stored delivery sequences 1–3, covering a six, a wide and a four. Each result matched the permitted facts for its own delivery, persisted with `source: generated` and reached the WebSocket. A fourth ball reached the socket in 328 ms from the simulator call while the real response was held at the transport boundary. |
+| Moderation | Groq allowed one synthetic Hinglish cricket message, which returned HTTP 201, persisted and reached the socket. A threat returned HTTP 422 and was absent from PostgreSQL, chat history and WebSocket output. A separate controlled transport fault returned HTTP 503 with no recorded or broadcast message and made zero Groq calls. |
+| Grounded Ask | Four valid Groq intents used one fixture. The exact `{"answer":"..."}` envelope returned 12/0 after 1.0 overs, a top scorer with 10 runs off 7 balls, and 12 runs in the completed over. A question proposing 999 still returned 12. Unavailable weather, future certainty and instruction override cases used zero Groq calls. The override returned HTTP 400. |
+| Innings summary | The innings ended at 12/10 after 2.4 overs. The model selected three distinct facts covering the score, boundary counts and leading batter. All matched an independent calculation from delivery rows. Exactly one summary job completed and was no longer claimable. The outcome appeared in the existing HTTP endpoint and WebSocket. |
+| Usage and quota | All 11 requests returned HTTP 200 and token counts, with zero retries and response times of 491–1,044 ms. The paced run took 67.8 seconds. It used 3,679 input and 623 completion tokens, equivalent to $0.000850 at uncached list prices. The last headers reported 89 of 100 daily requests and 7,596 of 8,000 per-minute tokens remaining. The two persisted editorial calls also reconciled with the PostgreSQL usage meter. |
+
+Formatting, lint, strict type checking, all nine migrations, the seed, 27 unit tests and 37 integration tests passed. Controlled tests separately exercised a slow/unavailable provider, factual fallback and recovery, partial batches, a shared 429 cooldown, failover and fabricated model output. Prisma's PostgreSQL adapter emitted the existing concurrent-query deprecation warning. Credentialed Gemini, production quotas, broader moderation coverage and public load and uptime remain open. At the two-second cadence, full six-delivery commentary batches require 7,200 requests per day. With the documented traffic assumptions the total is about 8,632 requests per day and $39.10 per 30 days at Groq list prices before retries. [Known limitations](KNOWN_LIMITATIONS.md) · [Pricing and capacity assumptions](HOSTING_COSTS.md#ai-request-and-cost-projection) · [Groq model pricing](https://console.groq.com/docs/model/openai/gpt-oss-20b) · [Groq quota headers](https://console.groq.com/docs/rate-limits#rate-limit-headers).
+
+### Repeat only the diagnostic on Windows
+
+Confirm that the key's organization is on the Free plan with available quota before making the three diagnostic requests. From the repository root, verify that `.env.ai-smoke` is ignored with `git check-ignore -- .env.ai-smoke`. Edit that file privately and set `AI_PROVIDER=groq`, `GROQ_MODEL=openai/gpt-oss-20b` and `GROQ_API_KEY`. Use a PowerShell session with those settings absent from its inherited environment, since existing environment variables take precedence over the file. The diagnostic uses no application database.
+
+```powershell
+pnpm --filter @krikbuzz/shared build
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+pnpm --filter @krikbuzz/api exec tsx --env-file=../../.env.ai-smoke test-support/ai-smoke.ts
+```

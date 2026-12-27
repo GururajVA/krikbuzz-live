@@ -29,7 +29,7 @@ flowchart LR
 
 ## Project status
 
-The demo fixture runs continuous T20 matches between two fictional teams with 22 roster players. Anyone can view the score and replay missed balls. Fans can predict runs, follow the standings and post in chat when a moderation provider is configured. The verification reports cover local services and production-topology rehearsals. The public app URL, credentialed AI acceptance and hosted load and uptime verification are pending. [Project progress](docs/PROGRESS.md) · [Test report](docs/TEST_REPORT.md).
+The demo fixture runs continuous T20 matches between two fictional teams with 22 roster players. Anyone can view the score and replay missed balls. Fans can predict runs, follow the standings and post in chat when a moderation provider is configured. Local verification includes production-topology rehearsals and a bounded real Groq integration run. The public app URL, hosted load and uptime verification are pending. [Project progress](docs/PROGRESS.md) · [Test report](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification).
 
 ![Desktop match centre with the live score and ball commentary](docs/images/match-desktop.jpg)
 
@@ -135,7 +135,7 @@ With isolated PostgreSQL and Redis configured through the same test environment 
 pnpm load:ws --clients 50 --balls 120 --max-latency-ms 1000
 ```
 
-The local GitHub Actions workflow defines application tests and a production image rehearsal with isolated PostgreSQL and Redis, local HTTPS and WSS, and an unvisited simulator. The hosted run for the current implementation is pending publication. [CI workflow](.github/workflows/ci.yml).
+The GitHub Actions workflow runs application tests and a production image rehearsal with isolated PostgreSQL and Redis, local HTTPS and WSS, and an unvisited simulator. Both jobs passed for published commit `60ea682`. [CI workflow](.github/workflows/ci.yml) · [Published baseline run](https://github.com/GururajVA/krikbuzz-live/actions/runs/52018532393).
 
 ## Cricket intelligence
 
@@ -145,7 +145,7 @@ Set the provider and key described above in both the API and worker environments
 
 Ask the Match uses the latest committed score at the start of the request. Try “Who is the top scorer?”, “How many runs were scored in the last over?” or “What is the required run rate?”. The API calculates figures from match data. Unsupported questions receive an explicit answer about what is available. [Grounding pipeline and verified examples](docs/ENGAGEMENT.md#grounded-question-answering).
 
-With a private provider key set, run `pnpm ai:smoke` to exercise real batched commentary, summary and question plans using synthetic match facts. For new Gemini accounts, choose an available model explicitly. Regular CI uses deterministic fixtures and needs no provider key. [Model options and costs](docs/HOSTING_COSTS.md#ai-request-and-cost-projection).
+The one-shot diagnostic exercises real batched commentary, summary and question plans using synthetic match facts and makes up to three provider requests. Use an ignored file dedicated to the diagnostic when testing on a Free plan. Pin `GROQ_MODEL=openai/gpt-oss-20b` for the verified Groq configuration, or select an available Gemini model explicitly. Regular CI uses deterministic fixtures and needs no provider key. [Private diagnostic setup and live results](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification) · [Model options and costs](docs/HOSTING_COSTS.md#ai-request-and-cost-projection).
 
 ## Wicket alerts, offline scorecards and voice
 

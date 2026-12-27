@@ -169,10 +169,15 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - On isolated PostgreSQL and Redis, all 27 unit, 37 integration and 18 Playwright tests passed. The targeted five-case prediction suite also passed. Formatting, lint, strict types, the production workspace build, Compose validation and all three production image builds passed. The production and full workspace dependency audits found zero advisories. [Verification](TEST_REPORT.md#prompt-13d-verification).
 - Both full-cadence WebSocket runs delivered all 6,000 pairs and passed cross-gateway replay. The first run exceeded the conservative one-second limit on 50 pairs. The unchanged rerun had zero late pairs and an 88.6 ms maximum. Public-load verification remains pending. [Measurements](PERFORMANCE_REPORT.md#prompt-13d-websocket-regression).
 
+## Prompts 13E and 13F — Publication and credentialed AI
+
+- Published 13 commits through `60ea682` by fast-forward. Redacted history scans reported zero findings. Both GitHub Actions jobs passed for that exact commit. [Baseline workflow](https://github.com/GururajVA/krikbuzz-live/actions/runs/52018532393).
+- Verified live Groq `openai/gpt-oss-20b` in a one-shot process using isolated local PostgreSQL and Redis. The three-call diagnostic and all four feature checks passed. Eleven requests used 3,679 input and 623 completion tokens, with zero retries. All 27 unit tests and 37 integration tests passed. Formatting, lint and strict type checking passed. [Prompt 13F results](TEST_REPORT.md#prompt-13f-credentialed-groq-verification).
+
 ## Pending
 
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
-- Complete credentialed chat moderation and match-intelligence smoke tests. Repeat the 50-client WebSocket acceptance run through the public ingress when hosted.
+- Confirm sustained provider capacity, run hosted AI smoke tests with the release configuration and repeat the 50-client WebSocket acceptance run through the public ingress.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
 - Obtain budget authorization and provision the selected VPS or supply an existing compatible host. Configure public DNS, credentials and backup destination, then verify the public URL and observe availability through the evaluation period.
 - Finalize the submission description against the verified implementation, check its length and line count, and use the synchronized developer guide and actual code for the candidate's technical walkthrough.
