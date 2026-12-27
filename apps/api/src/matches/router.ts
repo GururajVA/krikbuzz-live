@@ -51,6 +51,7 @@ export function createMatchesRouter(
   chat?: ChatOptions,
   intelligence?: IntelligenceOptions,
   vapid?: VapidConfig,
+  simulationIntervalMs?: number,
 ) {
   const router = Router();
   let historyStreams = 0;
@@ -142,7 +143,9 @@ export function createMatchesRouter(
     authenticate(database, signingSecret),
     requireRole('admin'),
     async (request, response) => {
-      const result = await advanceMatch(database, matchId(request.params.id));
+      const result = await advanceMatch(database, matchId(request.params.id), {
+        intervalMs: simulationIntervalMs,
+      });
       if (result.status === 'missing') missingMatch();
       response.setHeader('Cache-Control', 'no-store');
       response.json({

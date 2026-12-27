@@ -15,6 +15,7 @@ import { applyDelivery, inningsCard, matchResult, otherSide, startInnings } from
 export const DELIVERY_INTERVAL_MS = 2_000;
 type Options = {
   now?: () => Date;
+  intervalMs?: number | undefined;
   generate?: typeof generateDelivery;
   beforeCommit?: (seq: number) => void;
 };
@@ -228,7 +229,7 @@ export async function advanceMatch(
     if (result)
       await tx.matchCycle.update({ where: { id: cycle.id }, data: { result, endedAt: now } });
 
-    const nextDeliveryAt = new Date(now.getTime() + DELIVERY_INTERVAL_MS);
+    const nextDeliveryAt = new Date(now.getTime() + (options.intervalMs ?? DELIVERY_INTERVAL_MS));
     await tx.match.update({
       where: { id: match.id },
       data: { currentEventSeq: seq, lastCycleOrdinal: cycle.ordinal, nextDeliveryAt },

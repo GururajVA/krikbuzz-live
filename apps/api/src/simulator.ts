@@ -16,7 +16,9 @@ async function start(): Promise<void> {
     while (!stop.signal.aborted) {
       let waitMs = 150;
       try {
-        const result = await advanceMatch(database, DEMO_MATCH_PUBLIC_ID);
+        const result = await advanceMatch(database, DEMO_MATCH_PUBLIC_ID, {
+          intervalMs: env.SIMULATION_INTERVAL_MS,
+        });
         if (result.status === 'committed') {
           logger.debug(
             { seq: result.ball.seq, cycleId: result.ball.cycleId },

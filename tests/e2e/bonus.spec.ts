@@ -158,14 +158,44 @@ test('notification opt-in, stored preferences and the installed worker deliver o
   await alerts.getByRole('button', { name: 'Resume alerts' }).click();
   await expect(alerts.getByText('Wicket alerts resumed on this device.')).toBeVisible();
 
+  const scope = await page.evaluate(async () => {
+    const registration = await navigator.serviceWorker.ready;
+    // Chromium can list another registration before the worker that controls this page.
+    await navigator.serviceWorker.register('/sw.js', { scope: '/notification-test/' });
+    return registration.scope;
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async () => (await navigator.permissions.query({ name: 'notifications' })).state,
+      ),
+    )
+    .toBe('granted');
+
   const cdp = await context.newCDPSession(page);
   let registrationId: string | undefined;
-  cdp.on('ServiceWorker.workerRegistrationUpdated', (event) => {
-    registrationId =
-      event.registrations.find((record) => !record.isDeleted)?.registrationId ?? registrationId;
+  cdp.on('ServiceWorker.workerRegistrationUpdated', ({ registrations }) => {
+    const registration = registrations.find((record) => record.scopeURL === scope);
+    if (registration)
+      registrationId = registration.isDeleted ? undefined : registration.registrationId;
+  });
+  const pushCompletions: string[] = [];
+  const displayed: string[] = [];
+  cdp.on('BackgroundService.backgroundServiceEventReceived', ({ backgroundServiceEvent }) => {
+    const { serviceWorkerRegistrationId, eventName, eventMetadata, instanceId } =
+      backgroundServiceEvent;
+    if (serviceWorkerRegistrationId !== registrationId) return;
+    if (eventName === 'Push event completed') {
+      pushCompletions.push(eventMetadata.find(({ key }) => key === 'Status')?.value ?? 'Unknown');
+    }
+    if (eventName === 'Notification displayed') displayed.push(instanceId);
   });
   await cdp.send('ServiceWorker.enable');
   await expect.poll(() => registrationId).toBeDefined();
+  for (const service of ['pushMessaging', 'notifications'] as const) {
+    await cdp.send('BackgroundService.startObserving', { service });
+    await cdp.send('BackgroundService.setRecording', { service, shouldRecord: true });
+  }
   const origin = new URL(page.url()).origin;
   const event = {
     type: 'wicket',
@@ -174,11 +204,14 @@ test('notification opt-in, stored preferences and the installed worker deliver o
     text: 'The batter is out. 22/2 after 4.2 overs.',
   };
   async function deliver() {
+    const before = pushCompletions.length;
     await cdp.send('ServiceWorker.deliverPushMessage', {
       origin,
       registrationId: registrationId!,
       data: JSON.stringify(event),
     });
+    // The delivery command returns before the worker has finished handling the event.
+    await expect.poll(() => pushCompletions.slice(before)).toEqual(['Success']);
   }
   const notices = () =>
     page.evaluate(async () => {
@@ -201,6 +234,7 @@ test('notification opt-in, stored preferences and the installed worker deliver o
   ]);
   await deliver();
   await expect.poll(async () => (await notices()).length).toBe(1);
+  await expect.poll(() => displayed).toEqual(['wicket-demo-5001']);
   await expect
     .poll(() =>
       page.evaluate(async () => {

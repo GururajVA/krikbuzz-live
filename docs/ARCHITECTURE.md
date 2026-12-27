@@ -95,6 +95,8 @@ The [root architecture](../ARCHITECTURE.md) covers system boundaries and the una
 
 Use the separately runnable entry points above with the root workspace structure. Compose is the reproducible integration topology. The [capacity plan](CAPACITY.md) sets initial measurements and scaling decisions.
 
+The optional [zero-cost deployment profile](DEPLOYMENT.md#zero-cost-profile) uses one gateway, the same durable replay and authorization paths, a 2.75-second simulator target and shared Redis admission for the Groq Free account. Continuous genuine AI coverage and replica redundancy remain limited in that profile. Scores remain independent of provider use.
+
 ## Match lifecycle and scoring
 
 1. Persist the fixture schedule and current simulation position. The scheduler advances due matches and ensures a successor can start after the current fixture ends. Keep test seeding and clock control deterministic.

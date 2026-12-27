@@ -1,0 +1,26 @@
+# Apply after compose.production.yaml. Use a verified Groq Free organization or no AI key.
+services:
+  api:
+    environment:
+      AI_GROQ_FREE_MODE: 'true'
+      SIMULATION_INTERVAL_MS: '2750'
+      AI_ASK_CONCURRENCY: '2'
+      CHAT_MODERATION_CONCURRENCY: '2'
+
+  api-replica:
+    profiles: [replicas]
+
+  simulator:
+    environment:
+      SIMULATION_INTERVAL_MS: '2750'
+
+  worker:
+    environment:
+      AI_GROQ_FREE_MODE: 'true'
+      AI_FALLBACK_PROVIDER: ''
+      AI_JOB_CONCURRENCY: '1'
+      AI_COMMENTARY_BATCH_WAIT_MS: '15000'
+
+  proxy:
+    environment:
+      API_UPSTREAMS: api:4000

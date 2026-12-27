@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { z } from 'zod';
 
@@ -57,4 +58,51 @@ return 1
 
 export async function holdEditorialRequests(redis: Redis, key: string, seconds: number) {
   await redis.eval(extendCooldown, 1, `${key}:cooldown`, seconds);
+}
+
+const freeGroqDailyLimits = { chat: 65, ask: 10, editorial: 15 } as const;
+const reserveFreeGroq = `
+if redis.call('EXISTS', KEYS[3]) == 1 then return 0 end
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+for idx = 1, 2 do
+  redis.call('ZREMRANGEBYSCORE', KEYS[idx], '-inf', now - 86400000)
+end
+if redis.call('ZCARD', KEYS[1]) >= 90 or
+   redis.call('ZCOUNT', KEYS[1], '(' .. (now - 60000), '+inf') >= 8 or
+   redis.call('ZCARD', KEYS[2]) >= tonumber(ARGV[1]) then return 0 end
+local spacing = tonumber(ARGV[3])
+if spacing > 0 and redis.call('ZCOUNT', KEYS[2], '(' .. (now - spacing), '+inf') > 0 then
+  return 0
+end
+for idx = 1, 2 do
+  redis.call('ZADD', KEYS[idx], now, ARGV[2])
+  redis.call('PEXPIRE', KEYS[idx], 86400000)
+end
+return 1
+`;
+
+// These admissions count attempts before dispatch, including failed requests.
+// Keep them shared across worker and API processes, with separate daily reserves.
+export function createFreeGroqAdmission(redis: Redis, prefix: string) {
+  const key = `${prefix}:ai:groq-free`;
+  return {
+    async reserve(workload: keyof typeof freeGroqDailyLimits) {
+      return (
+        (await redis.eval(
+          reserveFreeGroq,
+          3,
+          `${key}:day`,
+          `${key}:day:${workload}`,
+          `${key}:cooldown`,
+          freeGroqDailyLimits[workload],
+          randomUUID(),
+          workload === 'editorial' ? 90 * 60 * 1000 : 0,
+        )) === 1
+      );
+    },
+    cooldown(seconds: number) {
+      return holdEditorialRequests(redis, key, seconds);
+    },
+  };
 }

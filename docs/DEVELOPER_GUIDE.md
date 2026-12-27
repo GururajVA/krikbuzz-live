@@ -6,6 +6,13 @@ The foundation contains Next.js, Express, PostgreSQL through Prisma, Redis and a
 
 The current workspace shares the health schema and demo ID through [shared code](../packages/shared/src/index.ts), and TypeScript defaults live under [shared config](../packages/config/tsconfig/base.json). Integration, browser and later load checks live under `tests`, with a dedicated seed check beside the API. [Workspace and dependency boundaries](ARCHITECTURE.md#workspace-and-dependency-boundaries).
 
+## Reduced deployment and CI fixes
+
+- The optional [zero-cost overlay](../infrastructure/compose.zero-cost.yaml) selects one Caddy upstream and sets `SIMULATION_INTERVAL_MS` to 2,750 in both the API and simulator. [`advanceMatch`](../apps/api/src/matches/simulation.ts) checks and writes the next deadline inside the existing PostgreSQL match transaction. The default profile runs at two seconds with two gateways. Check actual committed intervals and exact replay before qualifying a host.
+- [`createFreeGroqAdmission`](../apps/api/src/ai/admission.ts) uses Redis server time and one atomic reservation to enforce rolling minute and day limits before dispatch. The API's moderation and Ask handlers and the editorial worker share the same scope, with separate daily allocations and editorial pacing. If generated coverage declines, inspect the shared 429 cooldown and current quota usage. The worker can commit labeled fallback independently of scoring. Free mode leaves historical fallback jobs for future upgrades. Chat writes always require an approved model verdict. [Quota and fallback test](../apps/api/test/free-ai.integration.test.ts).
+- [`claimCommentaryBatch`](../apps/api/src/ai/jobs.ts) acquires a nonblocking transaction-scoped per-match lock before taking queue rows with `SKIP LOCKED`. This keeps concurrent claimants from splitting a ready batch before either reaches its size threshold. The lock releases with the claim transaction, before provider I/O. Durable lease tokens still fence completions. Check due time and contention for the selected match before diagnosing an empty batch. [Claim regression](../apps/api/test/intelligence.integration.test.ts).
+- The [wicket browser test](../tests/e2e/bonus.spec.ts) deliberately installs a competing service-worker registration on the same origin. It finds the page's scope and observes both native push completions. Comparing the exact notification and the native display count after both dispatches detects duplicate display.
+
 ## Modules and important operations
 
 ### Foundation source

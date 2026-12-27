@@ -45,7 +45,7 @@ export async function claimIntelligenceJob(
 }
 
 export async function claimCommentaryBatch(
-  database: Database,
+  database: Pick<Database, '$queryRaw'>,
   size: number,
   waitMs: number,
   includeFallbacks: boolean,
@@ -57,6 +57,8 @@ export async function claimCommentaryBatch(
     AND (lease_until IS NULL OR lease_until <= statement_timestamp())
     ${onlyMatchId ? Prisma.sql`AND match_id = ${onlyMatchId}::uuid` : Prisma.empty}
     ${includeFallbacks ? Prisma.empty : Prisma.sql`AND result IS NULL`}`;
+  // Serialize each match's claim until the lease write commits. Without this gate,
+  // competing SKIP LOCKED scans can each take too few rows to qualify as a full batch.
   const jobs = await database.$queryRaw<Omit<Job, 'token'>[]>`
     WITH candidates AS MATERIALIZED (
       SELECT match_id, available_at FROM intelligence_jobs WHERE ${eligibility}
@@ -66,9 +68,12 @@ export async function claimCommentaryBatch(
       HAVING count(*) >= ${size} OR
         min(available_at) <= statement_timestamp() - ${waitMs} * interval '1 millisecond'
       ORDER BY min(available_at), match_id LIMIT 1
+    ), locked_match AS MATERIALIZED (
+      SELECT match_id FROM seed
+      WHERE pg_try_advisory_xact_lock(hashtextextended('krikbuzz:commentary-batch:' || match_id::text, 0))
     ), due AS MATERIALIZED (
       SELECT match_id, seq, available_at FROM intelligence_jobs
-      WHERE ${eligibility} AND match_id = (SELECT match_id FROM seed)
+      WHERE ${eligibility} AND match_id = (SELECT match_id FROM locked_match)
       ORDER BY available_at, seq LIMIT ${size} FOR UPDATE SKIP LOCKED
     ), ready AS (
       SELECT count(*) >= ${size} OR
@@ -272,7 +277,7 @@ export function startIntelligenceWorker(options: {
           : await claimCommentaryBatch(
               database,
               options.batchSize ?? 6,
-              options.includeFallbacks ? (options.batchWaitMs ?? 12_000) : 0,
+              options.batchWaitMs ?? (options.includeFallbacks ? 12_000 : 0),
               options.includeFallbacks,
             );
         if (!summary && !jobs.length) {

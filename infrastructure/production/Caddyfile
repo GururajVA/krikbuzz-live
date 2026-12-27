@@ -25,7 +25,7 @@ http://{$PUBLIC_HOST}:{$HTTP_PORT:80} {
 
 	@backend path /api/* /ws
 	handle @backend {
-		reverse_proxy api:4000 api-replica:4000 {
+		reverse_proxy {$API_UPSTREAMS:api:4000 api-replica:4000} {
 			lb_policy round_robin
 			health_uri /api/score-readiness
 			health_interval 5s

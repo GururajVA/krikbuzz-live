@@ -69,6 +69,7 @@ The supplied category totals are **100 core points plus 30 bonus points**. The s
 | O08 | Never expose credentials in the public GitHub repository. |
 | O09 | Do not backdate commits or manipulate repository creation dates. |
 | O10 | Do not fabricate development history, ownership claims or test results. |
+| O11 | Prompt 13G-A2 limits evaluation-period operation to ₹0 out of pocket. Use verified no-charge allowances or credits, with no automatic paid conversion. Disclose AI or gateway limitations of a reduced profile. |
 
 ## Documentation and developer understanding
 
@@ -119,7 +120,7 @@ The supplied category totals are **100 core points plus 30 bonus points**. The s
 | --- | --- | --- |
 | A01 | Evaluator fixtures and any additional canonical wire examples | [API contract](API_CONTRACT.md) records the supplied operations and the application extensions. The local contract suite exercises the supplied shapes. |
 | A02 | Detailed rubric and point allocation within the supplied category totals | Apply the confirmed M1–M7, G1–G2 and A–C classifications and retain evidence for each requirement. |
-| A03 | Official fixture inputs, roster data and applicable exceptions | M2 schedules every two seconds to meet its three-second delivery bound. Use the [simplified T20 design](CRICKET_RULES.md) with seeded cycles and a deterministic test clock. Record the actual cadence and fixtures in evaluation runs. |
+| A03 | Official fixture inputs, roster data and applicable exceptions | M2 targets every two seconds by default or 2.75 seconds with the reduced profile. Both target the three-second delivery bound. Use the [simplified T20 design](CRICKET_RULES.md) with seeded cycles and a deterministic test clock. Record actual cadence and fixtures in evaluation runs. |
 | A04 | Further organizer rules for tie-breaks or leaderboard scope | M4 supplies the three-field prediction body, bucket values and 10/3/0 points. The implemented policy defines incomplete overs, cycle-scoped ranking and a shared window lock. [Prediction rules](CRICKET_RULES.md#over-predictions-and-ranking). |
 | A05 | Evaluator fixtures, socket protocol and any replay retention beyond the evaluation window | Enforce all-pair 50-client delivery, report max and percentiles, and compare complete ordered history against committed rows. Keep all score events queryable through evaluation. See [Real-time verification](REALTIME.md#acceptance-verification). |
 | A06 | Chat rules, access, retention and moderation verdicts | Plan per-match chat with authenticated posting, moderation before public display and explicit handling for delayed or unavailable verdicts. Confirm profiles, roles, categories, retention and appeals if required. |

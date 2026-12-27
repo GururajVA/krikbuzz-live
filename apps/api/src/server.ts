@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createApp } from './app.js';
-import { reserveAIRequest } from './ai/admission.js';
+import { createFreeGroqAdmission, reserveAIRequest } from './ai/admission.js';
 import { createAIProvider } from './ai/provider.js';
 import { createAIRunner } from './ai/runtime.js';
 import { createAuthRouter } from './auth/router.js';
@@ -23,34 +23,47 @@ async function start(): Promise<void> {
   const redis = createRedisConnection(env.REDIS_URL, 'api', logger);
   const subscriber = createRedisConnection(env.REDIS_URL, 'subscriber', logger);
   const signingSecret = env.JWT_SECRET ?? randomBytes(32).toString('base64url');
+  const freeGroq = env.AI_GROQ_FREE_MODE
+    ? createFreeGroqAdmission(redis, env.REALTIME_CHANNEL_PREFIX)
+    : undefined;
   const provider = createModerationProvider(env);
   const run = createAIRunner(
     createAIProvider(env),
     logger,
     env.AI_TIMEOUT_MS,
     env.AI_ASK_CONCURRENCY,
-    async () =>
-      (
-        await reserveAIRequest(
-          redis,
-          `${env.REALTIME_CHANNEL_PREFIX}:ai:ask`,
-          env.AI_ASK_REQUESTS_PER_MINUTE,
-        )
-      ).allowed,
+    freeGroq
+      ? () => freeGroq.reserve('ask')
+      : async () =>
+          (
+            await reserveAIRequest(
+              redis,
+              `${env.REALTIME_CHANNEL_PREFIX}:ai:ask`,
+              env.AI_ASK_REQUESTS_PER_MINUTE,
+            )
+          ).allowed,
+    freeGroq && {
+      async onAttempt({ reason, retryAfterSeconds }) {
+        if (reason === 'rate_limit') await freeGroq.cooldown(retryAfterSeconds ?? 60);
+      },
+    },
   );
   const moderate = createModerationService(
     provider,
     logger,
     env.CHAT_MODERATION_TIMEOUT_MS,
     env.CHAT_MODERATION_CONCURRENCY,
-    async () =>
-      (
-        await reserveAIRequest(
-          redis,
-          `${env.REALTIME_CHANNEL_PREFIX}:ai:moderation`,
-          env.CHAT_MODERATION_REQUESTS_PER_MINUTE,
-        )
-      ).allowed,
+    freeGroq
+      ? () => freeGroq.reserve('chat')
+      : async () =>
+          (
+            await reserveAIRequest(
+              redis,
+              `${env.REALTIME_CHANNEL_PREFIX}:ai:moderation`,
+              env.CHAT_MODERATION_REQUESTS_PER_MINUTE,
+            )
+          ).allowed,
+    freeGroq?.cooldown,
   );
   logger.info({ provider: provider?.name ?? 'unconfigured' }, 'Chat moderation configuration');
   let shuttingDown = false;
@@ -75,6 +88,7 @@ async function start(): Promise<void> {
       },
       { redis, prefix: env.REALTIME_CHANNEL_PREFIX, run },
       readPushConfiguration(logger),
+      env.SIMULATION_INTERVAL_MS,
     ),
   });
   const server = createServer({ requestTimeout: 15_000, headersTimeout: 10_000 }, app);

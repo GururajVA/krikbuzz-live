@@ -2,9 +2,26 @@
 
 ## Hosting decision
 
-The recommended candidate is a Contabo Core VPS 6 with Docker and the credentialed Groq model on a plan that meets the shared quota gate. Qualify its regional price, capacity and latency before treating it as a release host. The existing reference sizing is a DigitalOcean 8 GiB Droplet. Provisioning and billing require explicit approval. [Current comparison and budget](HOSTING_COSTS.md#prompt-13g-a-recommendation) · [Public acceptance plan](OPERATIONS.md#prompt-13g-a-public-acceptance-plan).
+The release budget is ₹0. The preferred candidate is a genuine Google Cloud Free Trial VM if the account is eligible and its credit covers the full evaluation period. Azure for Students is a no-card fallback, subject to eligibility, stock and measured traffic. No account enrollment or resource provisioning is part of this phase. [Current comparison and credit estimates](HOSTING_COSTS.md#zero-cost-deployment-qualification) · [Public acceptance plan](OPERATIONS.md#prompt-13g-a-public-acceptance-plan).
 
 The default two API processes share a host and disk. A host or volume failure can affect both. Qualify backup recovery and install external alerts before submission. Keep billing, domain and provider configuration valid through January 31, 2027 inclusive. [Unattended operations](OPERATIONS.md).
+
+## Zero-cost profile
+
+Privately check eligibility before requesting deployment. At [Google Cloud Free](https://cloud.google.com/free), confirm the offer is the $300/90-day Free Trial with usable balance above the selected credit forecast. Google can require a card verification hold. Decline paid activation and verify the Free Trial account type, regional VM, disk and IPv4 quota, and expiry beyond January 31. If a hold or the eligibility rules rule out Google, apply using the eligible school email via [Azure for Students](https://azure.microsoft.com/free/students/). Verify the sponsorship balance and expiry, leave the spending limit enabled, check the intended region and SKU, and skip Marketplace add-ons. An existing OCI tenancy can use verified free allowances when capacity and reclamation risk are acceptable. Stop before creating a VM, IP, bucket, DNS entry or other resource and share only the nonsecret eligibility, balance and expiry.
+
+After separate deployment approval, use the zero-cost overlay for the approved hostname and the same reproducible image build, migrations and volume retention as the default configuration. Define the helper below in place of the default helper for every operation on that deployment.
+
+```sh
+compose() {
+  docker compose --env-file .env.production \
+    -f infrastructure/compose.production.yaml -f infrastructure/compose.zero-cost.yaml "$@"
+}
+```
+
+The overlay runs one API gateway and schedules both autonomous and manually triggered deliveries at 2,750 ms. It uses a 15-second maximum wait to form six-delivery commentary batches, one worker slot for editorial jobs, and shared Groq Free quotas. Use `AI_PROVIDER=groq` with the previously verified Free plan model `openai/gpt-oss-20b` only after checking the organization and remaining quota. Leaving the AI provider unconfigured keeps scoring and replay available and chat moderation fails closed. In Free mode the worker skips upgrades of already published fallback so it can use the limited allowance on new work. PostgreSQL retains durable jobs and the source labels for later qualification.
+
+Configure the chosen DuckDNS hostname to resolve directly to the approved host and retain Caddy data across restarts. Set production credentials and any DNS token privately. Start only after CI is green on the exact release SHA and the selected plan has no paid conversion path enabled. Track service expiry and credit runway separately from public HTTP/WSS health. [Acceptance checklist](OPERATIONS.md#prompt-13g-a-public-acceptance-plan).
 
 ## Prepare the host and DNS
 

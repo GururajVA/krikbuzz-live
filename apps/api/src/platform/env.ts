@@ -76,6 +76,35 @@ const aiSettings = {
   AI_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
 };
 const providerSchema = z.object(aiSettings);
+const freeGroqMode = z
+  .enum(['false', 'true'])
+  .default('false')
+  .transform((value) => value === 'true');
+const simulationInterval = positiveInteger(2_000, 2_800, 2_000);
+
+function validateFreeGroqMode(
+  env: {
+    AI_GROQ_FREE_MODE: boolean;
+    AI_PROVIDER?: string | undefined;
+    AI_FALLBACK_PROVIDER?: string | undefined;
+  },
+  context: z.RefinementCtx,
+) {
+  if (!env.AI_GROQ_FREE_MODE) return;
+  if (env.AI_PROVIDER && env.AI_PROVIDER !== 'groq')
+    context.addIssue({
+      code: 'custom',
+      path: ['AI_PROVIDER'],
+      message: 'Select Groq in Free mode',
+    });
+  if (env.AI_FALLBACK_PROVIDER)
+    context.addIssue({
+      code: 'custom',
+      path: ['AI_FALLBACK_PROVIDER'],
+      message: 'Leave the secondary provider unset in Free mode',
+    });
+}
+
 const optionalPrice = optionalSetting(
   z
     .string()
@@ -107,6 +136,8 @@ const apiSchema = z
     LOG_LEVEL: logLevel,
     TRUSTED_PROXY_ADDRESSES: trustedProxies,
     ...aiSettings,
+    AI_GROQ_FREE_MODE: freeGroqMode,
+    SIMULATION_INTERVAL_MS: simulationInterval,
     AI_ASK_CONCURRENCY: positiveInteger(1, 32, 6),
     AI_ASK_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 30),
     CHAT_MODERATION_TIMEOUT_MS: positiveInteger(250, 10_000, 5_000),
@@ -114,6 +145,7 @@ const apiSchema = z
     CHAT_MODERATION_REQUESTS_PER_MINUTE: positiveInteger(1, 600, 60),
   })
   .superRefine((env, context) => {
+    validateFreeGroqMode(env, context);
     const production = env.NODE_ENV === 'production';
     if (production && !env.JWT_SECRET) {
       context.addIssue({ code: 'custom', path: ['JWT_SECRET'], message: 'Required in production' });
@@ -129,31 +161,34 @@ const apiSchema = z
       (env.NODE_ENV === 'production' ? [] : ['http://localhost:3000', 'http://127.0.0.1:3000']),
   }));
 
-const workerSchema = z.object({
-  NODE_ENV: nodeEnvironment,
-  REDIS_URL: redisUrl,
-  LOG_LEVEL: logLevel,
-  QUEUE_PREFIX: z
-    .string()
-    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
-    .default('krikbuzz'),
-  WORKER_CONCURRENCY: positiveInteger(1, 64, 2),
-  DATABASE_URL: databaseUrl,
-  REALTIME_CHANNEL_PREFIX: realtimePrefix,
-  ...aiSettings,
-  AI_JOB_CONCURRENCY: positiveInteger(1, 16, 4),
-  AI_JOB_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 60),
-  AI_JOB_REQUESTS_PER_DAY: positiveInteger(1, 1_000_000, 15_000),
-  AI_COMMENTARY_BATCH_SIZE: positiveInteger(1, 12, 6),
-  AI_COMMENTARY_BATCH_WAIT_MS: positiveInteger(0, 30_000, 12_000),
-  AI_FALLBACK_PROVIDER: optionalSetting(z.enum(['gemini', 'groq'])),
-  AI_FALLBACK_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 10),
-  AI_FALLBACK_REQUESTS_PER_DAY: positiveInteger(1, 1_000_000, 100),
-  AI_GEMINI_INPUT_USD_PER_MILLION: optionalPrice,
-  AI_GEMINI_OUTPUT_USD_PER_MILLION: optionalPrice,
-  AI_GROQ_INPUT_USD_PER_MILLION: optionalPrice,
-  AI_GROQ_OUTPUT_USD_PER_MILLION: optionalPrice,
-});
+const workerSchema = z
+  .object({
+    NODE_ENV: nodeEnvironment,
+    REDIS_URL: redisUrl,
+    LOG_LEVEL: logLevel,
+    QUEUE_PREFIX: z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+      .default('krikbuzz'),
+    WORKER_CONCURRENCY: positiveInteger(1, 64, 2),
+    DATABASE_URL: databaseUrl,
+    REALTIME_CHANNEL_PREFIX: realtimePrefix,
+    ...aiSettings,
+    AI_GROQ_FREE_MODE: freeGroqMode,
+    AI_JOB_CONCURRENCY: positiveInteger(1, 16, 4),
+    AI_JOB_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 60),
+    AI_JOB_REQUESTS_PER_DAY: positiveInteger(1, 1_000_000, 15_000),
+    AI_COMMENTARY_BATCH_SIZE: positiveInteger(1, 12, 6),
+    AI_COMMENTARY_BATCH_WAIT_MS: positiveInteger(0, 30_000, 12_000),
+    AI_FALLBACK_PROVIDER: optionalSetting(z.enum(['gemini', 'groq'])),
+    AI_FALLBACK_REQUESTS_PER_MINUTE: positiveInteger(1, 300, 10),
+    AI_FALLBACK_REQUESTS_PER_DAY: positiveInteger(1, 1_000_000, 100),
+    AI_GEMINI_INPUT_USD_PER_MILLION: optionalPrice,
+    AI_GEMINI_OUTPUT_USD_PER_MILLION: optionalPrice,
+    AI_GROQ_INPUT_USD_PER_MILLION: optionalPrice,
+    AI_GROQ_OUTPUT_USD_PER_MILLION: optionalPrice,
+  })
+  .superRefine(validateFreeGroqMode);
 
 function parseEnvironment<T>(schema: z.ZodType<T>, input: NodeJS.ProcessEnv): T {
   const result = schema.safeParse(input);
@@ -177,7 +212,14 @@ export function readProviderEnvironment(input: NodeJS.ProcessEnv = process.env) 
 }
 
 export function readSimulatorEnvironment(input: NodeJS.ProcessEnv = process.env) {
-  return parseEnvironment(z.object({ DATABASE_URL: databaseUrl, LOG_LEVEL: logLevel }), input);
+  return parseEnvironment(
+    z.object({
+      DATABASE_URL: databaseUrl,
+      LOG_LEVEL: logLevel,
+      SIMULATION_INTERVAL_MS: simulationInterval,
+    }),
+    input,
+  );
 }
 
 export function readRelayEnvironment(input: NodeJS.ProcessEnv = process.env) {

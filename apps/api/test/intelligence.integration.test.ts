@@ -359,6 +359,34 @@ test('independent worker drains persisted jobs to honest fallback without config
   }
 });
 
+test('keeps a commentary claim exclusive to its match until the lease write commits', async () => {
+  const match = await fixture();
+  const otherMatch = await fixture();
+  for (let i = 0; i < 4; i++) await match.ball();
+  for (let i = 0; i < 2; i++) await otherMatch.ball();
+  const batchSize = 2;
+  const waitMs = 30_000;
+
+  await database.$transaction(async (tx) => {
+    const first = await claimCommentaryBatch(tx, batchSize, waitMs, true, match.id);
+    expect(first.map(({ seq }) => Number(seq)).sort()).toEqual([1, 2]);
+
+    // The open transaction keeps the first claimant active on a separate connection.
+    expect(await claimCommentaryBatch(database, batchSize, waitMs, true, match.id)).toEqual([]);
+    const independent = await claimCommentaryBatch(
+      database,
+      batchSize,
+      waitMs,
+      true,
+      otherMatch.id,
+    );
+    expect(independent.map(({ seq }) => Number(seq)).sort()).toEqual([1, 2]);
+  });
+
+  const remaining = await claimCommentaryBatch(database, batchSize, waitMs, true, match.id);
+  expect(remaining.map(({ seq }) => Number(seq)).sort()).toEqual([3, 4]);
+});
+
 test('claims full or aged batches exclusively and retries individual missing, duplicated or invalid plans', async () => {
   const match = await fixture();
   await match.ball(() => ({ ...dot, boundary: 6 }));
@@ -371,6 +399,7 @@ test('claims full or aged batches exclusively and retries individual missing, du
   );
   const jobs = claims.flat();
   expect(jobs.map(({ seq }) => Number(seq)).sort()).toEqual([1, 2, 3, 4, 5]);
+  expect(claims.map(({ length }) => length).sort()).toEqual([0, 5]);
   let calls = 0;
   const results = await processCommentaryBatch(
     database,

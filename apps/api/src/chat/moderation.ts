@@ -71,6 +71,7 @@ export function createModerationService(
   timeout: number,
   concurrency: number,
   admit: () => Promise<boolean> = async () => true,
+  onRateLimit?: (seconds: number) => Promise<void>,
 ) {
   let active = 0;
   return async (text: string) => {
@@ -120,6 +121,11 @@ export function createModerationService(
       return decision;
     } catch (error) {
       if (error instanceof ApiError) throw error;
+      if (onRateLimit && error instanceof AIProviderError && error.reason === 'rate_limit') {
+        await onRateLimit(error.retryAfterSeconds ?? 60).catch(() =>
+          logger.warn('Chat moderation quota cooldown could not be recorded'),
+        );
+      }
       logger.warn(
         {
           provider: provider.name,

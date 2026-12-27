@@ -108,3 +108,17 @@ pnpm --filter @krikbuzz/shared build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 pnpm --filter @krikbuzz/api exec tsx --env-file=../../.env.ai-smoke test-support/ai-smoke.ts
 ```
+
+## Prompt 13G-A2 local CI recovery
+
+The local fixes build on `6087726`. GitHub's failures remain recorded on published `e33cc99`. These checks ran locally with dedicated PostgreSQL and Redis and no provider keys.
+
+| Check | Observed result |
+| --- | --- |
+| Concurrent commentary batches | A two-connection test held a claimed batch open. The previous query let a second connection claim another batch from the same match before the first transaction completed. With the per-match advisory lock the competing claim returned no work, a different match advanced, and the remaining jobs became claimable after commit. The original full-batch case also required exactly one successful claim. Both cases passed in all 10 focused runs. |
+| Wicket notification | A controlled Chromium run reproduced the empty list with the previous selector by delivering to a competing same-origin registration. The revised test selects the page's scope and waits for native dispatch completion for each injected event. It checks the exact visible notification and one native display. Five mobile and five desktop repetitions passed. The historical GitHub log did not record which registration was chosen. |
+| Shared provider quota and cadence | Two Redis clients shared the rolling minute budget, respected the paced editorial reserve, and kept room for chat and Ask. A controlled 429 propagated a shared cooldown. Chat rejected with a temporary 503, the editorial result kept its `fallback` label and both score deliveries committed without provider use. The scheduling test rejects an early attempt at 2,749 ms and accepts the next attempt at 2,750 ms. |
+| Full verification | Nine migrations and fixture seeding passed. All 29 unit tests, 40 integration tests and 18 Chromium journeys passed. Formatting, lint, strict type checking and the production workspace build passed. The existing PostgreSQL driver deprecation warning appeared. |
+| Compose qualification | Both Compose configurations and the one- and two-upstream Caddy templates passed offline validation. An additional localhost reduced-profile runtime rehearsal was blocked before startup by Docker Desktop's manual pause. Hosted cadence, latency and uptime still require measurement. |
+
+The CPU-only model benchmark used the application's structured prompts, validators and factual renderers through an ignored loopback driver. On two CPU threads, Qwen2.5 1.5B Q4_K_M used about 1.00 GiB of reported model memory and zero VRAM. The cold commentary case returned fallback under a 10-second deadline. A warm call took 8,660 ms and returned six valid plans for six deliveries. The innings highlights fell back. Only four of eight moderation cases met expectations, and the model incorrectly allowed an instruction override. Grounded Q&A rendered the expected known facts even when the model chose the wrong over intent. These outcomes disqualify the tested model from public moderation. The benchmark carries no hosted throughput claim. [Capacity comparison](HOSTING_COSTS.md#zero-cost-ai-capacity).
