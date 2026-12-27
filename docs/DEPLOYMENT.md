@@ -2,7 +2,7 @@
 
 ## Hosting decision
 
-Use one paid Linux VPS with Docker by default. Contabo Cloud VPS 4 is the lowest-priced 8 GB paid candidate evaluated. Qualify its regional capacity and performance before treating it as a release host. The existing reference sizing is a DigitalOcean 8 GiB Droplet. Confirm final price and availability before approval. [December 26 hosting comparison](HOSTING_COSTS.md#hosting-comparison).
+The recommended candidate is a Contabo Core VPS 6 with Docker and the credentialed Groq model on a plan that meets the shared quota gate. Qualify its regional price, capacity and latency before treating it as a release host. The existing reference sizing is a DigitalOcean 8 GiB Droplet. Provisioning and billing require explicit approval. [Current comparison and budget](HOSTING_COSTS.md#prompt-13g-a-recommendation) · [Public acceptance plan](OPERATIONS.md#prompt-13g-a-public-acceptance-plan).
 
 The default two API processes share a host and disk. A host or volume failure can affect both. Qualify backup recovery and install external alerts before submission. Keep billing, domain and provider configuration valid through January 31, 2027 inclusive. [Unattended operations](OPERATIONS.md).
 
