@@ -2,6 +2,8 @@
 
 Krikbuzz Live is a mobile-first cricket match centre for continuous simulated T20 fixtures. Follow the ball-by-ball scorecard, make over predictions, check the standings and ask questions about the match. The match centre also supports wicket alerts, an offline scorecard and voice questions on compatible browsers.
 
+[Open the live Krikbuzz Live match centre](https://krikbuzz-live-va.malaysiawest.cloudapp.azure.com)
+
 ## Features
 
 - Always-running T20 simulation, scorecards, commentary and ordered WebSocket replay.
@@ -17,7 +19,7 @@ Next.js, React, TypeScript, Tailwind CSS and custom CSS power the match centre. 
 flowchart LR
     Fan[Browser or native WebSocket client] -->|HTTPS and WSS| Edge[Caddy]
     Edge --> Web[Next.js]
-    Edge --> Api[Two Express and ws gateways]
+    Edge --> Api[Express and WebSocket gateway]
     Api --> DB[(PostgreSQL)]
     Api <--> Redis[(Redis)]
     Sim[Simulator] --> DB
@@ -29,7 +31,13 @@ flowchart LR
 
 ## Project status
 
-The demo fixture runs continuous T20 matches between two fictional teams with 22 roster players. Anyone can view the score and replay missed balls. Fans can predict runs, follow the standings and post in chat when a moderation provider is configured. Local verification includes production-topology rehearsals and a bounded real Groq integration run. The public app URL, hosted load and uptime verification are pending. [Project progress](docs/PROGRESS.md) · [Test report](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification).
+The public `demo` fixture runs continuous T20 matches between two fictional teams with 22 roster players. Azure for Students hosts application release `72818c3` on one Linux VM in Malaysia West with one API/WebSocket replica. The static IP protects the public URL across application updates.
+
+| Scope | Evidence |
+| --- | --- |
+| Verified on Azure | Trusted HTTPS, ordered WSS replay, autonomous scoring, fan sign-up and login, predictions, leaderboard, grounded Ask and PostgreSQL persistence across restart. Eight external WebSocket clients received all 96 expected deliveries in order with zero misses or duplicates. |
+| Verified locally | Automated browser and integration tests, a two-gateway Compose rehearsal, and an isolated credentialed Groq run for batched commentary, moderation, grounded Ask and innings summaries. [Test report](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification) |
+| Hosted limits | The one-VM deployment has no replica failover. The official 50-client hosted latency test and sustained availability through January 31 remain unverified. Groq is unconfigured on Azure, so the site serves labeled factual commentary and highlights, deterministic match answers, and unavailable chat posting. Wicket notifications require VAPID, which is unconfigured on Azure. Offline and voice features depend on browser support. |
 
 ![Desktop match centre with the live score and ball commentary](docs/images/match-desktop.jpg)
 
@@ -43,6 +51,13 @@ The demo fixture runs continuous T20 matches between two fictional teams with 22
 | `infrastructure/` | Docker images, development and production Compose, Caddy, and backup tooling |
 | `tests/` | HTTP, integration and browser verification |
 | `docs/` | Requirements, design, development guide and progress |
+
+## Evaluator walkthrough
+
+1. Open the [live match centre](https://krikbuzz-live-va.malaysiawest.cloudapp.azure.com) and follow the featured `demo` match as a guest. Watch the live score and recent deliveries update.
+2. Select **Sign up**. Enter a display name, a unique test email address and a new password of at least 12 characters. Keep the password private. Signup creates a fan account. To verify login, sign out, choose **Log in** and enter the same email and password.
+3. In **Predictions**, choose an open over and submit a bucket. Check the selection in **Account** and open **Leaderboard** for standings. In **Ask**, try “Who is the top scorer?”
+4. To exercise replay, briefly switch the browser offline with the match open, then reconnect. The score feed resumes from the last applied delivery.
 
 ## Start locally
 
@@ -93,7 +108,7 @@ Sign in to post chat and view your recent predictions in **Account**. An admin c
 
 ## Match feed
 
-`GET /api/matches` returns the current scoreboard for each match. `GET /api/matches/demo/balls?since=0` returns the demo's full committed ball history. Supply the last seen `seq` instead of `0` to recover missed balls. Admins can send `POST /api/matches/demo/simulate` with a Bearer token to attempt the next due delivery. It returns `ball:null` if the slot is already claimed or still waiting. The automatic process uses the same transaction and schedules the next delivery two seconds after the previous attempt. [API contract](docs/API_CONTRACT.md#m2-matches-and-deliveries), [cricket rules](docs/CRICKET_RULES.md).
+`GET /api/matches` returns the current scoreboard for each match. `GET /api/matches/demo/balls?since=0` returns the demo's full committed ball history. Supply the last seen `seq` instead of `0` to recover missed balls. Admins can send `POST /api/matches/demo/simulate` with a Bearer token to attempt the next due delivery. It returns `ball:null` if the slot is already claimed or still waiting. The automatic process uses the same transaction. The Azure profile targets one delivery every 2.75 seconds. [API contract](docs/API_CONTRACT.md#m2-matches-and-deliveries) · [Cricket rules](docs/CRICKET_RULES.md).
 
 Connect to `/ws?matchId=demo&since=<last-applied-seq>` for the public ball stream. The browser opens this connection after its first score snapshot and reconnects automatically. For local host development the web process defaults to `ws://127.0.0.1:4000`. Set `PUBLIC_WS_ORIGIN` at web runtime if the public socket origin differs. In production, omit it to route same-origin `/ws` through the TLS ingress. [WebSocket contract](docs/API_CONTRACT.md#m3-websocket-score-stream).
 
@@ -135,7 +150,7 @@ With isolated PostgreSQL and Redis configured through the same test environment 
 pnpm load:ws --clients 50 --balls 120 --max-latency-ms 1000
 ```
 
-The GitHub Actions workflow runs application tests and a production image rehearsal with isolated PostgreSQL and Redis, local HTTPS and WSS, and an unvisited simulator. Both jobs passed for published commit `60ea682`. [CI workflow](.github/workflows/ci.yml) · [Published baseline run](https://github.com/GururajVA/krikbuzz-live/actions/runs/52018532393).
+The GitHub Actions workflow runs application tests and a production image rehearsal with isolated PostgreSQL and Redis, local HTTPS and WSS, and an unvisited simulator. Both jobs passed for application release `72818c3`. [CI workflow](.github/workflows/ci.yml) · [Application release run](https://github.com/GururajVA/krikbuzz-live/actions/runs/52107901011).
 
 ## Cricket intelligence
 
@@ -146,6 +161,8 @@ Set the provider and key described above in both the API and worker environments
 Ask the Match uses the latest committed score at the start of the request. Try “Who is the top scorer?”, “How many runs were scored in the last over?” or “What is the required run rate?”. The API calculates figures from match data. Unsupported questions receive an explicit answer about what is available. [Grounding pipeline and verified examples](docs/ENGAGEMENT.md#grounded-question-answering).
 
 The one-shot diagnostic exercises real batched commentary, summary and question plans using synthetic match facts and makes up to three provider requests. Use an ignored file dedicated to the diagnostic when testing on a Free plan. Pin `GROQ_MODEL=openai/gpt-oss-20b` for the verified Groq configuration, or select an available Gemini model explicitly. Regular CI uses deterministic fixtures and needs no provider key. [Private diagnostic setup and live results](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification) · [Model options and costs](docs/HOSTING_COSTS.md#ai-request-and-cost-projection).
+
+The isolated Groq verification made 11 real requests with `openai/gpt-oss-20b`, using 3,679 input and 623 completion tokens with no retries. The evidence covers generated outputs, grounding, moderation and usage metering. [Credentialed verification and token usage](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification).
 
 ## Wicket alerts, offline scorecards and voice
 
@@ -159,28 +176,30 @@ In **Ask**, select **Use microphone** to dictate a question when the browser sup
 
 ## Deploy the application
 
-The supported production setup is a Linux VPS with two API replicas, standalone Next.js, the simulator, relay and AI worker, and private PostgreSQL and Redis. Caddy manages HTTPS and WSS. Prepare DNS and the private `.env.production` file using the [deployment guide](docs/DEPLOYMENT.md) and [environment reference](infrastructure/production.env.example), then run the production commands on the VPS.
+The public Azure deployment uses the single-gateway overlay for the production stack. The same host runs standalone Next.js, the simulator, relay, worker, private PostgreSQL and Redis, and Caddy for HTTPS/WSS. The base Compose profile also supports two API replicas. Prepare DNS and the private `.env.production` file before applying the overlay. [Deployment guide](docs/DEPLOYMENT.md#zero-cost-profile) · [Environment reference](infrastructure/production.env.example).
 
 ```sh
-docker compose --env-file .env.production -f infrastructure/compose.production.yaml build api web db-init
-docker compose --env-file .env.production -f infrastructure/compose.production.yaml up -d --no-build --wait
+docker compose --env-file .env.production -f infrastructure/compose.production.yaml -f infrastructure/compose.zero-cost.yaml build api web db-init
+docker compose --env-file .env.production -f infrastructure/compose.production.yaml -f infrastructure/compose.zero-cost.yaml up -d --no-build --wait
 ```
 
-The one-shot database service applies migrations and safely seeds `demo`. Complete the [admin, public smoke and load verification](docs/DEPLOYMENT.md#boot-and-qualify-the-release) before submitting a live URL. Set up monitoring and off-host backups. [Unattended operations](docs/OPERATIONS.md), [hosting costs](docs/HOSTING_COSTS.md), [known limitations](docs/KNOWN_LIMITATIONS.md).
+The one-shot database service applies migrations and safely seeds `demo`. Keep the static IP and its Azure DNS label, the PostgreSQL volume and the Caddy TLS volumes when updating the public instance. The hosted backup verified at release is local to the VM. [Deployment and recovery](docs/DEPLOYMENT.md) · [Unattended operations](docs/OPERATIONS.md).
 
 ## Submission
 
 - Use a public GitHub repository created after December 21, 2026 at 12:00 a.m. Verify the host-recorded creation time and use the organizer's time zone if the comparison depends on it. Preserve the genuine commit history.
 - Provide a publicly accessible live URL. Host the application independently of the developer's computer, with automatic simulation and recovery, durable storage, and unattended operation through at least January 31, 2027.
-- Submit a description with exactly three lines and no more than 600 characters total. Check this development draft against the deployed release before submitting.
+- Submit a description with exactly three lines and no more than 600 characters total.
 
 ```text
-Krikbuzz Live is a T20 match centre with live scorecards, commentary, over predictions, standings and grounded match questions.
-Built with Next.js, Express, WebSockets, PostgreSQL, Prisma and Redis, with an autonomous simulator and durable scoring.
-Next, qualify hosted delivery under load and verify device-specific wicket alerts and voice support.
+Krikbuzz Live simulates T20 cricket and streams live scores, ball replay, predictions and leaderboards.
+Built with Next.js, Express, WebSockets, PostgreSQL and Redis, with match answers grounded in stored scores.
+Next, expand AI coverage within quota and verify delivery under larger hosted loads.
 ```
 
-The candidate should be able to explain each claim in the description and trace the implementation during the AI technical interview. Follow the competition's AI-assisted development and ownership rules. Report contributions and test results accurately.
+### AI-assisted development
+
+OpenAI Codex assisted with architecture, code and test implementation, debugging, documentation and deployment. The candidate set the project requirements and authorized release decisions. This disclosure covers development assistance. The separate credentialed Groq test verifies the app's runtime AI integration. The candidate should be able to explain the implementation and follow the organizer's disclosure and ownership rules during submission and the technical interview. [Developer guide](docs/DEVELOPER_GUIDE.md) · [Runtime AI evidence](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification).
 
 ## Project documentation
 

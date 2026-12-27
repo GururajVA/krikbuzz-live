@@ -2,7 +2,7 @@
 
 Krikbuzz Live is a mobile-first cricket match centre designed for always-live simulated fixtures, durable scorecards and sub-second WebSocket updates. The workspace separates `apps/web`, `apps/api`, `packages/shared` and `packages/config`, with `infrastructure`, `tests` and `docs` owning system configuration, verification and design. This document specifies the architecture baseline for the [implementation plan](docs/IMPLEMENTATION_PLAN.md).
 
-The implementation covers health and readiness, authentication, autonomous T20 scoring, replicated WebSocket delivery, over predictions, live standings, AI-moderated fan chat, grounded questions, ball commentary and innings highlights. [Verified implementation status](docs/PROGRESS.md).
+The implementation covers health and readiness, authentication, autonomous T20 scoring, replicated WebSocket delivery, over predictions, live standings, AI-moderated fan chat, grounded questions, ball commentary and innings highlights. The public release uses the single-gateway profile described below. [Public match centre](https://krikbuzz-live-va.malaysiawest.cloudapp.azure.com) · [Evaluator walkthrough](README.md#evaluator-walkthrough).
 
 | Design area | Detailed reference |
 | --- | --- |
@@ -25,6 +25,8 @@ The implementation covers health and readiness, authentication, autonomous T20 s
 | Background worker | Claims commentary, innings summary and wicket notification work from PostgreSQL. Expiring leases and completion checks fence retries. Provider calls run outside score and lease transactions. |
 | PostgreSQL and Prisma | Store authoritative fixtures, simulator position, match events, projections, predictions, settlements, approved chat, outbox records and durable worker jobs and results. |
 | Redis and BullMQ | Redis carries advisory cross-replica notices and shared rate limits. BullMQ implements the independent `foundation` queue's `health-probe` job. Gateways recover missed events from PostgreSQL. |
+
+The base Compose profile supports the two gateways shown here. The public Azure instance runs one gateway and uses the same replay and persistence paths.
 
 ```mermaid
 flowchart LR
@@ -97,7 +99,7 @@ Ask the Match captures the committed score and aggregates in one repeatable-read
 
 AI jobs use bounded concurrency, timeouts and retries, separate from simulation and live updates. Pass only relevant committed match facts, validate evidence and render statistics from known values. Unapproved chat stays private. Failed or delayed model work has a distinct status, while match progression and scoreboards continue.
 
-Budget by job type and provider using request and token limits, rate-limit backoff, admission limits, and monitoring of quota, estimated spend and queue age. Reuse a valid durable result for the same job and source version. On quota exhaustion or degraded provider health, bound queue growth and expose honest pending or unavailable states. Provider selection, limits and costs will be measured before deployment.
+Budget by job type and provider using request and token limits, rate-limit backoff, admission limits, and monitoring of quota, estimated spend and queue age. Reuse a valid durable result for the same job and source version. On quota exhaustion or degraded provider health, bound queue growth and expose honest pending or unavailable states. The isolated Groq run verified commentary, moderation, Ask and innings summaries with 11 real requests and 4,302 total tokens. [Credentialed verification and usage](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification).
 
 Validate environment and client input on the server. Enforce JWT authentication and per-operation authorization at HTTP and WebSocket boundaries. Hash passwords with bcrypt and keep provider keys, database credentials and signing secrets in server-side deployment configuration. Recheck the public repository history, release artifacts, client bundles and logs for secret exposure before publishing.
 
@@ -107,11 +109,13 @@ PostgreSQL queues wicket identities transactionally with each dismissal. Worker 
 
 ## Unattended deployment
 
-The production Compose topology runs two stateless Express/WebSocket gateways, a standalone Next.js frontend, a simulator, an outbox and settlement relay, and the AI and notification worker. PostgreSQL and authenticated Redis are reachable on a private data network. Named volumes retain PostgreSQL, Redis AOF state and Caddy’s TLS data. A one-shot migration service uses the application database role and finishes before the API, simulator and worker start. [Exact deployment and recovery steps](docs/DEPLOYMENT.md).
+Application release `72818c3` runs on a single Azure for Students Linux VM in Malaysia West with 2 vCPUs, 4 GB RAM and a 128 GiB Standard SSD. The production Compose stack with its zero-cost overlay runs one Express/WebSocket gateway, standalone Next.js, the simulator, the outbox and settlement relay, and the background worker. Caddy terminates HTTPS and WSS on a stable Azure DNS hostname backed by a deletion-locked Standard static IPv4. [Public match centre](https://krikbuzz-live-va.malaysiawest.cloudapp.azure.com) · [Deployment and recovery steps](docs/DEPLOYMENT.md).
 
-An optional zero-cost profile runs one gateway with a 2,750 ms delivery target and a shared budget for Groq Free requests. It preserves PostgreSQL history and the public cursor. Quota loss produces explicitly labeled scorecard text or grounded deterministic answers, while chat remains unavailable when moderation cannot approve a message. The single gateway trades away replica redundancy. [Zero-cost profile](docs/DEPLOYMENT.md#zero-cost-profile).
+PostgreSQL and authenticated Redis use a private data network. Named volumes retain PostgreSQL history, Redis AOF state and Caddy’s TLS data. A one-shot migration service uses the application database role and finishes before the API, simulator and worker start. The simulator targets one delivery every 2,750 ms and preserves the same public cursor across restarts and fixture cycles. This topology trades away replica and host redundancy to stay within Student credits. The release backup was verified on the VM. It would be lost with the VM disk.
 
-Caddy is the published HTTPS/WSS edge. It checks `/api/score-readiness` for PostgreSQL-dependent routing. `/api/readiness` reports both PostgreSQL and Redis for operations. The scoreboard can continue on PostgreSQL during a Redis interruption, including new connections, and engagement that requires Redis returns its documented service error. The API trusts forwarding information from Caddy’s private address only. The VPS topology provides process-level redundancy and requires external backups and monitoring for host loss.
+The overlay includes shared Groq Free request limits for a configured provider. Azure currently runs without Groq or VAPID credentials. The worker writes labeled factual commentary and highlights, Ask returns deterministic answers from stored match facts, chat posting fails closed, and hosted wicket push is disabled. [Zero-cost profile](docs/DEPLOYMENT.md#zero-cost-profile) · [Runtime AI evidence](README.md#cricket-intelligence).
+
+Caddy checks `/api/score-readiness` for PostgreSQL-dependent routing. `/api/readiness` reports both PostgreSQL and Redis for operations. The scoreboard can continue on PostgreSQL during a Redis interruption, including new connections, and engagement that requires Redis returns its documented service error. The API trusts forwarding information from Caddy’s private address only. The base two-gateway profile provides process-level redundancy. Recovery from host loss requires an off-host backup and external monitoring.
 
 The public HTTPS application and WSS gateway must remain operational independently of the developer and the developer's computer through at least January 31, 2027. Select external hosting with continuously running services, no inactivity suspension for the scheduler, and support for long-lived WebSockets without inactivity termination. Validate quotas, hosting limits and funding through the evaluation window. Docker Compose provides the reproducible local and CI topology.
 
@@ -124,6 +128,10 @@ The public HTTPS application and WSS gateway must remain operational independent
 
 Verify public endpoints from an independent client. The 50-client run must deliver every committed ball to every connected client within 1 second, measured conservatively from the database commit to complete WebSocket receipt. Exact reconnect tests compare all missed balls with the database sequence, including changes during replay and cycle rollover. The [100,000-client model](docs/CAPACITY.md) estimates bandwidth, gateway count, replay load and hosted cost for later validation.
 
-The production topology and restart behavior have been exercised locally, including a bounded credentialed Groq feature run. Public HTTPS/WSS, sustained provider capacity and evaluation-period availability are pending. [Test report](docs/TEST_REPORT.md) · [Operations](docs/OPERATIONS.md).
+**Hosted evidence.** Independent checks confirmed trusted HTTPS and ordered WSS replay, autonomous scoring, fan signup and login, predictions, leaderboard and grounded deterministic Ask. After restarting PostgreSQL, the API and the simulator, the earliest tested ball remained intact and the sequence advanced. Eight external clients received all 96 expected deliveries in order with zero misses or duplicates. The official 50-client hosted latency threshold and continuous operation through January 31 remain unverified.
+
+**Local evidence.** Integration and browser suites, the two-gateway production topology, Redis recovery and the bounded credentialed Groq run were verified in local or CI environments. These results describe separate environments from the public Azure VM. [Test report](docs/TEST_REPORT.md) · [Performance report](docs/PERFORMANCE_REPORT.md) · [Operations](docs/OPERATIONS.md).
 
 Observe fixture progress after restarting the simulator and infrastructure without a site visit. Verify idle sockets and committed data across releases and restoration. Exercise provider timeouts and budget exhaustion while measuring actual score progression. Record evidence in [Progress](docs/PROGRESS.md) and [Test matrix](docs/TEST_MATRIX.md). Maintain source references and reasoning in the [Developer guide](docs/DEVELOPER_GUIDE.md).
+
+OpenAI Codex assisted with design, implementation, verification and deployment. The project’s disclosed AI assistance and separate runtime provider evidence are recorded in the README. [Development disclosure](README.md#ai-assisted-development).
