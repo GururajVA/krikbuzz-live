@@ -32,7 +32,7 @@ Schedule it every minute under the deployment user's systemd timer or host sched
 | AI backlog and errors | Subscribe to the worker's 30-second structured backlog log. Warn if ready work is older than one minute for five minutes, if provisional fallback count keeps growing, or if rate limits/timeouts recur. Check the health of chat separately, since moderation fails closed. |
 | Backup and vendor | Alert on no successful off-host backup in 26 hours, on spending thresholds, on TLS expiry within 14 days, and on quota or paid-plan expiration before evaluation closes. Review vendor account notices daily and test alert delivery at launch. |
 
-No external monitor, paging service, vendor quota alert or hosted dashboard has been configured. Keep monitoring independent of visitor traffic and the developer's computer.
+The [independent public probe](#independent-public-monitoring) has a verified manual run and failure notification. Scheduled delivery still requires observation. Paging, vendor quota alerts and a hosted dashboard have no configured integration.
 
 ## AI quotas and recovery
 
@@ -97,9 +97,9 @@ The daily VM backup is automatic. The encrypted Windows copy is a manual checkpo
 
 ### Independent public monitoring
 
-The [GitHub Actions workflow](../.github/workflows/public-uptime.yml) runs on a standard public GitHub runner at minutes 17 and 47 UTC each hour. The [probe](../infrastructure/production/public-uptime.mjs) checks trusted HTTPS, exact `{"status":"ok"}` liveness and advancement to a fresh `demo` ball on WSS. It uses only public reads and no production credentials. The hosted manual probe succeeded. The controlled failing run stopped before contacting the VM, and the operator confirmed receipt of the native Actions notification. [Successful probe](https://github.com/GururajVA/krikbuzz-live/actions/runs/52328617053) · [Notification drill](https://github.com/GururajVA/krikbuzz-live/actions/runs/52328623706).
+The [GitHub Actions workflow](../.github/workflows/public-uptime.yml) is scheduled on a standard public GitHub runner at minutes 25 and 55 UTC each hour. The [probe](../infrastructure/production/public-uptime.mjs) checks trusted HTTPS, exact `{"status":"ok"}` liveness and advancement to a fresh `demo` ball on WSS. It uses only public reads and no production credentials. The hosted manual probe succeeded. The controlled failing run stopped before contacting the VM, and the operator confirmed receipt of the native Actions notification. [Successful probe](https://github.com/GururajVA/krikbuzz-live/actions/runs/52328617053) · [Notification drill](https://github.com/GururajVA/krikbuzz-live/actions/runs/52328623706).
 
-Use the existing GitHub account's Actions failure notifications and check the workflow history for cadence gaps. Standard GitHub-hosted runners for public repositories are free. Scheduled jobs can queue or be dropped under load and can disable after 60 days of public-repository inactivity. This is periodic reachability and score monitoring. Backup age, disk use, Azure credits and Groq quota still need separate review, and a short interruption between probes can be missed. [GitHub billing](https://docs.github.com/en/actions/concepts/billing-and-usage) · [GitHub scheduling](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
+The active workflow recorded no scheduled event by December 28 at 19:20 UTC under its initial cron. The schedule was refreshed with two explicit half-hour slots. Check for a successful run whose event is `schedule` before relying on unattended alerts. Standard public runners are free. GitHub can delay or drop scheduled jobs during busy periods and can disable them after 60 days of public-repository inactivity. Backup age, disk use, Azure credit and Groq quota need separate review. [GitHub billing](https://docs.github.com/en/actions/concepts/billing-and-usage) · [Scheduling and troubleshooting](https://docs.github.com/en/actions/how-tos/troubleshoot-workflows#scheduled-workflow-stopped-running).
 
 ## Prompt 13I production operations checkpoint
 
