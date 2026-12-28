@@ -236,6 +236,12 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Published the two previous documentation commits by fast-forward with the GitHub-hosted uptime probe. The hosted check passed, and the operator confirmed receipt of the deliberate failure drill. Public HTTPS, exact health, ordered replay and continuing simulation passed after the production work. The deployed images and their restart counts remained unchanged. Redis AOF and the shared 18-attempt Groq guard were verified without issuing any model requests. Azure for Students spending protection remains On. [Verification](TEST_REPORT.md#prompt-14b-operational-verification).
 - Both CI jobs passed on `c5ecfb3`, including the new backup failure and retention test. GitHub showed no automatically scheduled uptime runs by 19:20 UTC on December 28. The workflow schedule was refreshed, and a successful automatic run remains an acceptance check. [Backup CI](https://github.com/GururajVA/krikbuzz-live/actions/runs/52331343504) · [Monitoring](OPERATIONS.md#independent-public-monitoring).
 
+## Prompt 15 — Developer understanding and walkthrough preparation
+
+- Expanded the [developer guide](DEVELOPER_GUIDE.md) into a progressive explanation of the implementation, its invariants and alternatives. The [code walkthrough](CODE_WALKTHROUGH.md) traces ten end-to-end flows and a 20-minute presentation. The [interview bank](INTERVIEW_PREPARATION.md) pairs source-backed answers with follow-ups and common errors. The [learning roadmap](LEARNING_ROADMAP.md) starts with an exact two-hour course and includes local exercises with expected outcomes.
+- The single read-only GitHub check at December 28, 2026, 19:32 UTC found no `schedule` runs for the uptime workflow. Prompt 14B's successful manual probe and acknowledged failure drill are distinct evidence. Automatic dispatch remains unverified. [Monitoring checkpoint](OPERATIONS.md#independent-public-monitoring).
+- The learning preparation used the repository baseline `6a3d39d`, local code and recorded evidence. All 31 keyless unit tests passed. Production received no deployment changes, restarts or Groq requests from this phase. Developer understanding is demonstrated by the learner's own explanations and exercises. Prompt 16 awaits a separate instruction.
+
 ## Pending
 
 - Incorporate any additional official contracts and rubric details. The hosted admin role and protected path are verified. A positive hosted due-tick mutation was intentionally left out of the operational smoke.
