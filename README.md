@@ -212,4 +212,5 @@ OpenAI Codex assisted with architecture, code and test implementation, debugging
 - Implementation walkthrough and technical interview preparation. [Developer guide](docs/DEVELOPER_GUIDE.md)
 - Phase deliverables and evidence. [Implementation plan](docs/IMPLEMENTATION_PLAN.md) · [Test matrix](docs/TEST_MATRIX.md)
 - Independent local verification and release boundaries. [Test report](docs/TEST_REPORT.md) · [Performance report](docs/PERFORMANCE_REPORT.md) · [Security review](docs/SECURITY_REVIEW.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
+- Final requirements status, submitted revisions, and daily and weekly maintenance. [Final handover](docs/FINAL_HANDOVER.md)
 - Shared coding-agent instructions. [AGENTS.md](AGENTS.md) · [GEMINI.md](GEMINI.md)

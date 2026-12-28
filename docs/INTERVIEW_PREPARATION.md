@@ -122,7 +122,7 @@ Read the supplied brief for the public behavior and the latest operational check
 
 **What is assessed.** Untrusted input handling, moderation, duplicate sends, and public data boundaries.
 
-**Explanation.** The route authenticates and validates the sender and body. Redis counts rolling per-user attempts for the room. An optional idempotency key permits recovery from a lost HTTP response, with a short Redis lease for ongoing review and a database safeguard under the room’s sequence lock. A valid moderation approval allows the server to append the message in a PostgreSQL transaction. The content and chat sequence become visible to the gateway after the commit. A valid rejection returns 422. A provider failure or unverified decision returns 503 and the message stays out of the public stream. A user exceeding the per-room attempt limit gets 429.
+**Explanation.** The route authenticates the sender and resolves the match. Redis counts the rolling per-user attempt for that room before the handler validates the body and optional idempotency key. The key permits recovery from a lost HTTP response, with a short Redis lease for ongoing review and a database safeguard under the room’s sequence lock. A valid moderation approval allows the server to append the message in a PostgreSQL transaction. The content and chat sequence become visible to the gateway after the commit. A valid rejection returns 422. A provider failure or unverified decision returns 503 and the message stays out of the public stream. A user exceeding the per-room attempt limit gets 429.
 
 **Follow-ups.** Why is a rejected send counted as an attempt? What happens if an approved response is lost and the caller repeats its key? Which fields are exposed to other viewers?
 

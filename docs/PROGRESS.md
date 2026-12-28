@@ -242,7 +242,13 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - The single read-only GitHub check at December 28, 2026, 19:32 UTC found no `schedule` runs for the uptime workflow. Prompt 14B's successful manual probe and acknowledged failure drill are distinct evidence. Automatic dispatch remains unverified. [Monitoring checkpoint](OPERATIONS.md#independent-public-monitoring).
 - The learning preparation used the repository baseline `6a3d39d`, local code and recorded evidence. All 31 keyless unit tests passed. Production received no deployment changes, restarts or Groq requests from this phase. Developer understanding is demonstrated by the learner's own explanations and exercises. Prompt 16 awaits a separate instruction.
 
-## Pending
+## Prompt 16 — Final handover
+
+- Reviewed the four learning documents from `25b11f0`, corrected chat admission order and clarified the conservative latency bound. The public learning set can be published together. Personal rehearsal records, credentials, and recovery artifacts belong in private storage. [Handover and publication decision](FINAL_HANDOVER.md#learning-material-and-publication-decision).
+- On December 28, 2026 UTC, the unchanged public hostname passed trusted HTTPS, exact health, scoring progress, and a six-frame ordered replay matched against HTTP history. Azure reported spending protection On, the Standard static address retained its delete lock, and the API and worker at `bd0264c` and simulator, relay and web at `72818c3` stayed running. This phase made zero Groq verification requests. [Release evidence](FINAL_HANDOVER.md#revisions-and-evidence).
+- The nightly timer is enabled and the controlled archive passed checksum. The encrypted off-host restore remains verified through sequence 34882. GitHub showed no successful automatic monitoring evidence, so the handover separates verified manual alerting from the cron and lists a zero-cost alternative for owner approval. [Daily checklist](FINAL_HANDOVER.md#daily-checklist-through-january-31) · [Monitoring fallback](FINAL_HANDOVER.md#monitoring-fallback).
+
+## Pending maintenance and product gaps
 
 - Incorporate any additional official contracts and rubric details. The hosted admin role and protected path are verified. A positive hosted due-tick mutation was intentionally left out of the operational smoke.
 - Keep the pilot caps. Complete longer production endurance and broader network coverage as needed. The bounded 50-client latency target has passed through the external ingress.
