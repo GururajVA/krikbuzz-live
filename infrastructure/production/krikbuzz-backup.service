@@ -1,0 +1,13 @@
+[Unit]
+Description=Verify and rotate the nightly Krikbuzz PostgreSQL backup
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=10min
+LimitFSIZE=1G
+ExecStart=/usr/local/libexec/krikbuzz-nightly-backup /srv/krikbuzz-live /var/backups/krikbuzz/nightly

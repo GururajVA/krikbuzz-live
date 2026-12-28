@@ -229,12 +229,18 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Rechecked public health, autonomous scoring, durable replay, all three stored prediction settlements, and mobile offline restoration and reconnect. The recorded external 50-spectator run delivered 400 of 400 pairs with a 508.1 ms maximum across eight balls. This evaluation passed 31 keyless unit tests and found no findings in the redacted 29-commit history scan or production dependency audit. It initiated zero live Groq requests and made no production changes.
 - The production database has no administrator, and Web Push is disabled without VAPID. The single gateway, capped Groq coverage, and missing verified backup schedule, off-host restore and independent alert limit unattended readiness. The audit proposes a narrow operational Prompt 14B for review. [Final evaluation](FINAL_EVALUATION.md).
 
+## Prompt 14B — Administrator, backups and independent monitoring
+
+- Privately provisioned exactly one production administrator using the current one-shot command. The administrator authenticated and reached the protected simulator route's match lookup. The probe used a nonexistent match to avoid any manual tick of `demo`. Normal fan signup passed, and the hosted `demo` route rejected a fan with 403 and a guest with 401.
+- Enabled the verified 02:15 UTC daily backup service on the existing VM, with seven successful scheduled archives retained separately from existing manual backups. The controlled backup and ciphertext transfer passed checksum and archive validation. A disposable, network-isolated PostgreSQL 17.12 restore contained exactly 34,882 contiguous balls, one admin and 33 validated foreign keys. The temporary SSH rule was removed. The Windows archive is one encrypted off-host recovery checkpoint. [Recovery procedure](OPERATIONS.md#prompt-14b-operational-checkpoint).
+- Published the two previous documentation commits by fast-forward with the GitHub-hosted uptime probe. The hosted check passed, and the operator confirmed receipt of the deliberate failure drill. Public HTTPS, exact health, ordered replay and continuing simulation passed after the production work. The deployed images and their restart counts remained unchanged. Redis AOF and the shared 18-attempt Groq guard were verified without issuing any model requests. Azure for Students spending protection remains On. [Verification](TEST_REPORT.md#prompt-14b-operational-verification).
+
 ## Pending
 
-- Incorporate any additional official contracts and rubric details. After approval, verify a privately provisioned hosted admin and the protected simulator action. Keep the deployed API contract unchanged.
+- Incorporate any additional official contracts and rubric details. The hosted admin role and protected path are verified. A positive hosted due-tick mutation was intentionally left out of the operational smoke.
 - Keep the pilot caps. Complete longer production endurance and broader network coverage as needed. The bounded 50-client latency target has passed through the external ingress.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
-- Observe the submitted Azure release through the evaluation period. Arrange an authorized daily backup schedule, an off-host encrypted copy and an independent alert destination within the Student credit budget.
+- Observe the submitted Azure release through the evaluation period. Inspect daily archive freshness, independent probe history, credits and the recovery point. Host-loss recovery still depends on the age and contents of the latest authorized off-host copy.
 
 ## Source-dependent blockers
 
@@ -245,7 +251,7 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 | Official overrides to the documented T20, prediction and engagement defaults | Additional competition, prediction, chat and extended-feature rules where prescribed |
 | Evaluation-period coverage | Actual hosting term and observed availability |
 | Verified competition compliance and required disclosures | Official AI-assistance and project-ownership policy, and genuine project evidence |
-| Independent monitoring and recovery from host loss | Verified alert delivery, a recurring backup and an isolated restore from an approved off-host copy |
+| Continuous availability and recovery from host loss | Observed uptime through January 31 and a verified recovery path for any events newer than the manual off-host checkpoint |
 
 Independent implementation work may be planned from the current brief in later authorized phases. See [Implementation plan](IMPLEMENTATION_PLAN.md).
 

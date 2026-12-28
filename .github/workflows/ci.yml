@@ -66,6 +66,12 @@ jobs:
       COMPOSE_PROJECT_NAME: krikbuzz-ci-release
     steps:
       - uses: actions/checkout@v5
+      - name: Verify backup retention and failure handling on a disposable database
+        run: |
+          docker run --rm --network none --user postgres \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/infrastructure/production,target=/repo/infrastructure/production,readonly" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/tests/operations/nightly-backup.sh,target=/test-nightly-backup.sh,readonly" \
+            --entrypoint sh postgres:17.12-bookworm /test-nightly-backup.sh
       - name: Create disposable rehearsal configuration
         shell: bash
         run: |

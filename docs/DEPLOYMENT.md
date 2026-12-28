@@ -119,13 +119,15 @@ Before updating, save a tested database dump and record the currently running im
 
 ## Backup and recovery
 
+The submitted Azure VM uses the versioned nightly systemd timer and a separate rotation directory. The deployed schedule, private off-host checkpoint and recovery evidence are in the [operational checkpoint](OPERATIONS.md#prompt-14b-operational-checkpoint). Use the manual command below for explicit pre-release or pre-migration archives outside the rotation directory.
+
 Run the nightly backup on the host. The script writes a PostgreSQL custom dump and SHA-256 checksum with restricted file permissions. Copy the pair to encrypted storage outside this VPS and set retention and failure alerts through the evaluation period. Keep the environment file, recovery credentials and any VAPID identity in the host’s secret backup separately. A named volume on the same VPS protects releases and restarts. Host loss requires the off-host copy.
 
 ```sh
 sh infrastructure/production/backup.sh /var/backups/krikbuzz
 ```
 
-Schedule with the deployment user’s `crontab -e` using absolute paths. Create the destination with access limited to that account. Redirect output to your private monitoring or logging system.
+On a separate host that uses cron instead of the installed systemd timer, schedule with the deployment user’s `crontab -e` using absolute paths. Create the destination with access limited to that account. Redirect output to your private monitoring or logging system.
 
 ```cron
 15 2 * * * KRIKBUZZ_ENV_FILE=/srv/krikbuzz-live/.env.production /bin/sh /srv/krikbuzz-live/infrastructure/production/backup.sh /var/backups/krikbuzz
