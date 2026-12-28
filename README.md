@@ -31,13 +31,14 @@ flowchart LR
 
 ## Project status
 
-The public `demo` fixture runs continuous T20 matches between two fictional teams with 22 roster players. Azure for Students hosts application release `72818c3` on one Linux VM in Malaysia West with one API/WebSocket replica. The static IP protects the public URL across application updates.
+The public `demo` fixture runs continuous T20 matches between two fictional teams with 22 roster players. Azure for Students hosts the API and worker from release `bd0264c` on one Linux VM in Malaysia West with one API/WebSocket replica. The static IP protects the public URL across application updates.
 
 | Scope | Evidence |
 | --- | --- |
 | Verified on Azure | Trusted HTTPS, ordered WSS replay, autonomous scoring, fan sign-up and login, predictions, leaderboard, grounded Ask and PostgreSQL persistence across restart. Eight external WebSocket clients received all 96 expected deliveries in order with zero misses or duplicates. |
 | Verified locally | Automated browser and integration tests, a two-gateway Compose rehearsal, and an isolated credentialed Groq run for batched commentary, moderation, grounded Ask and innings summaries. [Test report](docs/TEST_REPORT.md#prompt-13f-credentialed-groq-verification) |
-| Hosted limits | The one-VM deployment has no replica failover. The official 50-client hosted latency test and sustained availability through January 31 remain unverified. Groq is unconfigured on Azure, so the site serves labeled factual commentary and highlights, deterministic match answers, and unavailable chat posting. Wicket notifications require VAPID, which is unconfigured on Azure. Offline and voice features depend on browser support. |
+| Hosted AI | Groq Free powers a capped pilot for moderation, match-question classification, commentary and innings highlights. The API and worker share 18 attempts per rolling day. The site labels factual commentary and highlights, answers supported questions from committed facts, and refuses chat when moderation is unavailable. [Hosted pilot evidence](docs/TEST_REPORT.md#prompt-13h-b-hosted-groq-free-pilot) |
+| Hosted limits | The one-VM deployment has no replica failover. The official 50-client hosted latency test and sustained availability through January 31 remain unverified. Wicket notifications require VAPID, which is unconfigured on Azure. Offline and voice features depend on browser support. |
 
 ![Desktop match centre with the live score and ball commentary](docs/images/match-desktop.jpg)
 

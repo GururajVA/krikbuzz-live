@@ -162,3 +162,29 @@ On December 28, 2026, application revision `8a76687` was built and run on Docker
 | AI degradation | The database held 18 results marked `fallback`, zero `generated` results and zero metered provider requests. The local services were stopped after verification. |
 
 Real Groq activation through the release candidate, exact-SHA GitHub Actions, the original VM's backup and rollout, deployment downtime and hosted connectivity checks remain gated on competition approval. Account quota and student credit balance require current account verification.
+
+## Prompt 13H-B hosted Groq Free pilot
+
+On December 28, 2026, [Krikbuzz Live checks](https://github.com/GururajVA/krikbuzz-live/actions/runs/52290981810) passed `verify` and `production-rehearsal` on `bd0264ce79d997732e05229e0aff76ed11f96971`. The existing Azure for Students subscription had its spending limit On. The operator reported ₹9,189 in remaining credit and ₹102.47 in December usage. The rollout reused the existing VM and static HTTPS/WSS hostname.
+
+| Check | Observed result |
+| --- | --- |
+| Backup and cutover | A 7,438,040-byte custom-format PostgreSQL dump passed SHA-256 and a full archive read. The ordered delivery prefix through sequence 30645 retained its row count and first and last event fingerprints after API and worker replacement. PostgreSQL, Redis, Caddy, web, relay and simulator retained their container identities. The old images and owner-only environment were retained for rollback. |
+| HTTPS and live engagement | The exact health payload, trusted WSS replay, signup, login, fan authorization denial, body-only prediction and leaderboard passed. The API cutover sampled seven failed ingress health checks, with 10.6 seconds from the first failed sample to the first successful sample. |
+| Groq admission | A benign moderation probe used the same Redis AOF ledger and PostgreSQL usage meter as the production services. Its HTTP 200 headers showed 100 daily requests, 99 remaining at that sample, 8,000 tokens/minute and 7,474 remaining in the sampled minute. The organization confirmed the Free plan and a 200,000-token daily limit separately. |
+| Moderation and Ask | Benign chat returned 201 and was stored and broadcast. The rejected chat returned 422 and was absent from HTTP history and WSS. The first Ask answered correctly from committed facts without a provider call. In a fresh minute window, the second Ask yielded a valid Groq intent and `River City Strikers 121/4 in 16.5 overs.` matched committed sequence 30849. |
+| Commentary and fallback | One Groq batch yielded six `generated` frames for deliveries 30871 through 30876. The frames arrived over WSS, matched the stored entries and rendered only allowable facts from their corresponding deliveries. Later deliveries received labeled factual fallback while ordered scoring continued. |
+| Innings summary and score isolation | At the natural end of innings one, Groq selected three distinct highlights at sequence 30996. WSS and the durable response agreed on 162/7 in 20.0 overs, 12 fours and 4 sixes, and 15 extras. Every highlight matched a fact allowed by the terminal delivery stored in PostgreSQL. The live spectator received the ordered score stream from 30798 through 30997 and observed 194 labeled fallback editorial frames. |
+| Small hosted load | Five spectators each received eight expected balls through the Azure Caddy HTTPS/WSS path. All 40 pairs arrived with zero misses, duplicates, ordering errors, disconnects or late events. Same-host p50 was 65.1 ms, p95 was 88.9 ms, and maximum was 91.6 ms, including a 20 ms clock margin. The official hosted 50-client scenario is still open. |
+
+At the final production checkpoint, the Redis rolling ledger held six reservations and PostgreSQL recorded six Groq dispatches with zero failures, provider rate limits or unmetered requests. The worker had five pending jobs with a maximum due age of 13 seconds. The simulator advanced to sequence 31007 with the original delivery prefix intact.
+
+| Groq workload | Requests | Input tokens | Output tokens |
+| --- | ---: | ---: | ---: |
+| Moderation, including the quota probe | 3 | 1,156 | 144 |
+| Ask intent | 1 | 414 | 41 |
+| Commentary batch | 1 | 374 | 185 |
+| Innings highlights | 1 | 306 | 57 |
+| Total | 6 | 2,250 | 427 |
+
+The production Free profile retains 18 attempts per rolling day. Twelve unspent places remained under the application cap at the final checkpoint, subject to task allocations and spacing. The latest measured organization-wide request balance is the first guarded response recorded above. The release check exercised factual degradation and pacing while leaving full-account exhaustion to the existing local fault tests.

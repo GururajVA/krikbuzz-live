@@ -211,11 +211,15 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Rehearsed application revision `8a76687` on December 28, 2026 with a separate loopback-only production Compose project. Both release smoke runs passed across an API replacement. A PostgreSQL dump passed archive and checksum checks, the simulator advanced without visitors, and the original delivery prefix survived selective API and worker replacement. The worker recorded 18 factual fallback results and zero provider attempts. [Preflight results](TEST_REPORT.md#prompt-13h-b-local-production-preflight).
 - The read-only public check confirmed trusted HTTPS and HTTP 200 with the exact health payload. GitHub `main` was at `989dc8e` and the last verified deployed application revision was `72818c3`. The Azure for Students spending limit was On. The Cost Management query did not return metered usage for this subscription, so current credit consumption and remaining balance still need verification.
 
+## Prompt 13H-B — Hosted Groq Free pilot
+
+- Published `bd0264c` and waited for both GitHub Actions jobs to pass on that SHA. Verified the existing Azure for Students spending limit was On, staged the new backend, and checked a PostgreSQL archive with SHA-256 and a full archive read. Only the API and worker were replaced. The database, Redis AOF, simulator, relay, web and Caddy continued using their existing containers. [Release evidence](TEST_REPORT.md#prompt-13h-b-hosted-groq-free-pilot).
+- Verified trusted public HTTPS and WSS, signup, login, a body-only prediction, leaderboard, real moderation and grounded Ask, a six-line commentary batch and a three-highlight summary from a naturally completed innings. The independent spectator verified scoring through sequence 30997 while the worker generated and published results. The pilot remains capped at 18 attempts per rolling day.
+
 ## Pending
 
-- Await explicit confirmation that the competition permits post-submission publication and deployment. Run GitHub Actions on the exact published release SHA before rollout. Confirm the Groq Free organization's available quotas, approved private production key and Azure credit balance before activating the 18-attempt pilot.
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
-- Confirm sustained provider capacity, run hosted AI smoke tests with the release configuration and repeat the 50-client WebSocket acceptance run through the public ingress.
+- Review sustained provider capacity and complete the official 50-client WebSocket acceptance run through the public ingress. Keep the pilot caps pending review.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
 - Observe the submitted Azure release through the evaluation period and qualify an off-host backup destination within the Student credit budget.
 

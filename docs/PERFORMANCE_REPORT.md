@@ -100,3 +100,13 @@ The local harness used two gateways, PostgreSQL and Redis in the isolated test p
 The first run failed the conservative threshold. All 120 outbox entries were acknowledged, with zero misses, duplicates or reordering. Cross-gateway replay passed in 84.4 ms. The maximum transaction duration was 1,117.6 ms and the maximum receipt latency from commit acknowledgement was 208.2 ms. The two timestamps bracket actual commit-to-receipt time.
 
 The unchanged rerun passed every pair under one second. All 120 outbox rows were acknowledged, and all miss, duplicate, late, invalid, out-of-order and disconnect counts were zero. Cross-gateway replay passed in 66.1 ms. The maximum transaction duration was 59.8 ms. Both runs used local infrastructure. Their difference is retained as evidence of timing variability under the tested setup.
+
+## Prompt 13H-B bounded Azure smoke
+
+On December 28, 2026, the production verifier used the submitted hostname and trusted TLS through Caddy on the same Azure VM as the simulator. A disposable verifier container mapped the hostname to Caddy on the application network, so latency excludes internet round-trip time. The measured duration begins with the delivery event timestamp, includes a conservative 20 ms clock margin, and ends at complete WebSocket receipt. Measured clock drift was 0.68 ms.
+
+| Clients | Balls | Pairs | p50 | p95 | p99 | Max |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | 8 | 40 | 65.1 ms | 88.9 ms | 91.6 ms | 91.6 ms |
+
+Misses, duplicates, out-of-order frames, invalid frames, disconnects and late pairs were all zero. A separate external spectator verified ordered WSS replay and real-time engagement through the public URL. The official hosted 50-client evaluation remains pending. [Hosted pilot evidence](TEST_REPORT.md#prompt-13h-b-hosted-groq-free-pilot).
