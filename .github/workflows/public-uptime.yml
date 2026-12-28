@@ -1,0 +1,34 @@
+name: Krikbuzz public uptime
+run-name: ${{ inputs.alert_test && 'Krikbuzz uptime notification drill' || 'Krikbuzz public uptime' }}
+
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      alert_test:
+        description: Deliberately fail this run to verify notification delivery, without probing production
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  public-probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Controlled notification drill
+        if: ${{ inputs.alert_test }}
+        run: |
+          echo '::error::Intentional failure for notification testing. Production was not contacted.'
+          exit 1
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Check public HTTPS, exact liveness and scoring over WSS
+        run: node infrastructure/production/public-uptime.mjs https://krikbuzz-live-va.malaysiawest.cloudapp.azure.com
