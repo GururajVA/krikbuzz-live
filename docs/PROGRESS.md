@@ -223,9 +223,15 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - The staged Azure test passed all 920 same-host pairs. The separate external 50-client check delivered all 400 pairs under one second, with a conservative maximum of 508.1 ms. All 27 focused keyless tests passed. Hosted fallback matched committed facts. The shared Free ledger had seven reservations after one normally scheduled commentary request. Verification triggered zero Groq requests. [Performance](PERFORMANCE_REPORT.md#prompt-13i-controlled-hosted-verification) · [Quota and stability evidence](TEST_REPORT.md#prompt-13i-production-stability-and-recovery).
 - The Azure for Students spending limit remains On. The refreshed ₹9,182 balance covers the roughly ₹6,900 projected credit draw through January 31, including margin at the observed resource configuration and traffic. Retain the current pilot and infrastructure. [Credit forecast](HOSTING_COSTS.md#prompt-13i-azure-credit-forecast).
 
+## Prompt 14 — Independent final evaluation
+
+- Audited M1–M7, G1–G2, bonuses A–C, and the submission requirements against source, automated evidence and hosted checks. GitHub main was still `fe91c60` with both CI jobs green. The 13I documentation commit `66faf32` remains unpublished. The hosted API and worker were on `bd0264c`, with the simulator, relay and web on `72818c3`.
+- Rechecked public health, autonomous scoring, durable replay, all three stored prediction settlements, and mobile offline restoration and reconnect. The recorded external 50-spectator run delivered 400 of 400 pairs with a 508.1 ms maximum across eight balls. This evaluation passed 31 keyless unit tests and found no findings in the redacted 29-commit history scan or production dependency audit. It initiated zero live Groq requests and made no production changes.
+- The production database has no administrator, and Web Push is disabled without VAPID. The single gateway, capped Groq coverage, and missing verified backup schedule, off-host restore and independent alert limit unattended readiness. The audit proposes a narrow operational Prompt 14B for review. [Final evaluation](FINAL_EVALUATION.md).
+
 ## Pending
 
-- Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
+- Incorporate any additional official contracts and rubric details. After approval, verify a privately provisioned hosted admin and the protected simulator action. Keep the deployed API contract unchanged.
 - Keep the pilot caps. Complete longer production endurance and broader network coverage as needed. The bounded 50-client latency target has passed through the external ingress.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
 - Observe the submitted Azure release through the evaluation period. Arrange an authorized daily backup schedule, an off-host encrypted copy and an independent alert destination within the Student credit budget.
@@ -239,7 +245,7 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 | Official overrides to the documented T20, prediction and engagement defaults | Additional competition, prediction, chat and extended-feature rules where prescribed |
 | Evaluation-period coverage | Actual hosting term and observed availability |
 | Verified competition compliance and required disclosures | Official AI-assistance and project-ownership policy, and genuine project evidence |
-| Verified deployment operation and uptime | Actual hosting target and budget, deployed URL and recorded observations |
+| Independent monitoring and recovery from host loss | Verified alert delivery, a recurring backup and an isolated restore from an approved off-host copy |
 
 Independent implementation work may be planned from the current brief in later authorized phases. See [Implementation plan](IMPLEMENTATION_PLAN.md).
 
