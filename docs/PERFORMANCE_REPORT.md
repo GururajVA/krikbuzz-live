@@ -110,3 +110,20 @@ On December 28, 2026, the production verifier used the submitted hostname and tr
 | 5 | 8 | 40 | 65.1 ms | 88.9 ms | 91.6 ms | 91.6 ms |
 
 Misses, duplicates, out-of-order frames, invalid frames, disconnects and late pairs were all zero. A separate external spectator verified ordered WSS replay and real-time engagement through the public URL. The official hosted 50-client evaluation remains pending. [Hosted pilot evidence](TEST_REPORT.md#prompt-13h-b-hosted-groq-free-pilot).
+
+## Prompt 13I controlled hosted verification
+
+On December 28, 2026, the existing Azure `bd0264c` API handled each eight-ball stage through Caddy using trusted HTTPS and WSS. The verifier ran in a disposable container on the same VM for the first four stages. It used the pre-commit event timestamp, complete WebSocket receipt, and a 20 ms clock margin. The health and host-resource gates passed before escalation. The VPS was running its normal simulator and editorial worker. The verifiers only read public score and health endpoints.
+
+| Concurrent spectators | Balls | Pairs | p50 | p95 | p99 | Max | Host CPU mean / peak | Minimum available RAM |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 8 | 80 | 52.6 ms | 86.0 ms | 87.4 ms | 87.4 ms | 20.1% / 63.5% | 2,025.7 MiB |
+| 20 | 8 | 160 | 64.7 ms | 83.9 ms | 85.5 ms | 85.8 ms | 20.5% / 93.3% | 2,042.2 MiB |
+| 35 | 8 | 280 | 61.5 ms | 94.1 ms | 97.6 ms | 97.8 ms | 22.2% / 89.7% | 2,009.8 MiB |
+| 50 | 8 | 400 | 77.4 ms | 91.1 ms | 93.2 ms | 94.1 ms | 20.9% / 75.5% | 2,007.8 MiB |
+
+The same-host stages delivered all 920 expected pairs with zero misses, duplicates, reordering, invalid frames, disconnects or late pairs. All 38 stage health probes passed. Short CPU peaks at 20 and 35 clients cleared below the sustained stop threshold of 85% over three consecutive samples. The 50-client stage used a maximum of 48.6% of host memory by the available-memory measure, with a 124.1 MiB peak in the API's cgroup. The simulator advanced from sequence 33334 before the first stage to 33381 after the last stage. A post-stage check found zero restarts for the running service containers.
+
+A separate stage opened 50 sockets from one external network location to the submitted Azure hostname. It measured all 400 expected deliveries at sequences 33466–33473 with zero misses, duplicates, reordering, invalid frames, disconnects, connection failures or late pairs. All seven in-stage health probes passed. The p50 was 274.4 ms, p95 was 432.3 ms, p99 was 500.7 ms and the maximum was **508.1 ms**.
+
+The external measurement brackets the VM clock using fresh HTTPS `Date` headers before and after the run. For a request sent at local time `a` and received at `b` with whole-second server date `D`, the offset lies between `D - b` and `D + 1,000 ms - a`. Intersecting the individual bounds gave intervals of 137.1 ms before and 135.3 ms after the run. The verifier used the larger upper bound of the two calibrations and added 20 ms to each receipt, with 0.8 ms of observed client wall-clock drift. The external figures are conservative end-to-end bounds for that network path and length of run. The hosted one-second target passed for all 50 clients in this bounded sample. Longer endurance, traffic from other networks and whole-host recovery remain open. [Operational evidence](TEST_REPORT.md#prompt-13i-production-stability-and-recovery).

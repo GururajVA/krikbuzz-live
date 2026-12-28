@@ -216,12 +216,19 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Published `bd0264c` and waited for both GitHub Actions jobs to pass on that SHA. Verified the existing Azure for Students spending limit was On, staged the new backend, and checked a PostgreSQL archive with SHA-256 and a full archive read. Only the API and worker were replaced. The database, Redis AOF, simulator, relay, web and Caddy continued using their existing containers. [Release evidence](TEST_REPORT.md#prompt-13h-b-hosted-groq-free-pilot).
 - Verified trusted public HTTPS and WSS, signup, login, a body-only prediction, leaderboard, real moderation and grounded Ask, a six-line commentary batch and a three-highlight summary from a naturally completed innings. The independent spectator verified scoring through sequence 30997 while the worker generated and published results. The pilot remains capped at 18 attempts per rolling day.
 
+## Prompt 13I — Production stability and cost review
+
+- Published documentation commit `fe91c60` by fast-forward after formatting and redacted history checks. Both GitHub Actions jobs passed for that revision. The VM checkout, API and worker remained on `bd0264c` and the simulator, relay and web retained their existing images. [Release evidence](TEST_REPORT.md#prompt-13i-production-stability-and-recovery).
+- Verified public TLS and exact liveness, autonomous scoring, zero unplanned container restarts in the sample, durable PostgreSQL history, AOF writes, public IP delete protection and both existing backup archives. No Krikbuzz backup schedule, off-host recovery copy or verified external alert destination was found. [Operations audit](OPERATIONS.md#prompt-13i-production-operations-checkpoint).
+- The staged Azure test passed all 920 same-host pairs. The separate external 50-client check delivered all 400 pairs under one second, with a conservative maximum of 508.1 ms. All 27 focused keyless tests passed. Hosted fallback matched committed facts. The shared Free ledger had seven reservations after one normally scheduled commentary request. Verification triggered zero Groq requests. [Performance](PERFORMANCE_REPORT.md#prompt-13i-controlled-hosted-verification) · [Quota and stability evidence](TEST_REPORT.md#prompt-13i-production-stability-and-recovery).
+- The Azure for Students spending limit remains On. The refreshed ₹9,182 balance covers the roughly ₹6,900 projected credit draw through January 31, including margin at the observed resource configuration and traffic. Retain the current pilot and infrastructure. [Credit forecast](HOSTING_COSTS.md#prompt-13i-azure-credit-forecast).
+
 ## Pending
 
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
-- Review sustained provider capacity and complete the official 50-client WebSocket acceptance run through the public ingress. Keep the pilot caps pending review.
+- Keep the pilot caps. Complete longer production endurance and broader network coverage as needed. The bounded 50-client latency target has passed through the external ingress.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
-- Observe the submitted Azure release through the evaluation period and qualify an off-host backup destination within the Student credit budget.
+- Observe the submitted Azure release through the evaluation period. Arrange an authorized daily backup schedule, an off-host encrypted copy and an independent alert destination within the Student credit budget.
 
 ## Source-dependent blockers
 

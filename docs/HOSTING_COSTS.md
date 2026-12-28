@@ -1,6 +1,26 @@
 # Hosting and cost model
 
-The active budget is **₹0 out of pocket**. The [zero-cost candidates](#zero-cost-deployment-qualification) supersede the historical paid recommendations below. No eligibility, regional capacity or public instance has been verified. The budgets use December 27, 2026 public rates and 36 days through January 31, inclusive. Confirm usable credits and quota through the end of January 31 in the evaluation timezone.
+The active budget is **₹0 out of pocket**. The submitted deployment uses Azure for Students in Malaysia West with its spending limit enabled. The current [13I estimate](#prompt-13i-azure-credit-forecast) uses actual resources and recent guest counters. Earlier candidate budgets are retained below for reference.
+
+## Prompt 13I Azure credit forecast
+
+The operator's December 28, 2026 IST Education Overview showed ₹9,291 original credit, ₹9,182 remaining, ₹108.40 in December costs, and expiry on December 27, 2027. The screen did not give a metering timestamp. The Cost Management API did not return usable usage for the Student offer. Azure Resource Manager independently confirmed that the spending limit was On. [Student balance guidance](https://learn.microsoft.com/en-us/azure/cost-management-billing/manage/azurestudents-subscription-disabled) · [Spending limit](https://learn.microsoft.com/en-us/azure/billing/billing-spending-limit).
+
+The remaining-cost model reserves 35 full days or 840 hours through the end of January 31. The December 28 Azure Retail Prices API returned the Malaysia West rates below. ₹92.91 per dollar is derived from the original ₹9,291 credit and the $100 offer, so it is a planning conversion. [Azure retail pricing API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices).
+
+| Component | Planning input | Estimated draw |
+| --- | --- | ---: |
+| Linux `Standard_B2als_v2` | One VM at $0.0428/hour for 840 hours | $35.95 |
+| Standard static public IPv4 | One address at $0.005/hour for 840 hours | $4.20 |
+| 128 GiB E10 LRS Standard SSD | $9.60/month, using 35/30 months | $11.20 |
+| OS disk transactions | About 41.5 million operations using the guest's since-boot count and a 256 KiB throughput allowance at the higher generic LRS rate of $0.00252 per 10,000 | $10.46 |
+| Internet egress | About 0.39 GB/day at the measured interface rate, or 13.7 GB over 35 days. This base scenario fits the 100 GB/month internet allowance if the subscription stays near observed demand. | $0.00 |
+| Total before margin | About ₹5,743 | **$61.81** |
+| Credit envelope with 20% margin | About **₹6,900**, leaving about **₹2,280** from the last confirmed balance | **$74.17** |
+
+The 25.8-hour guest sample included a deployment and short verification traffic. Linux block completions plus bytes divided by 256 KiB are a conservative proxy. Azure can bill differently because transactions, caching and hour-level caps are evaluated by the disk meter. The 20% reserve covers modeled variation, including some above-allowance transfer. If public traffic stays near 50 concurrent viewers all day, even ball payloads alone can consume about 10 GB/day at an assumed 6.5 KB per ball. January traffic at that rate would incur about $26 in billable egress after the first 100 GB, before other traffic. Review credit and transfer growth before demand reaches that sustained level. The short external test measured about 2.5 MB of ball payload. [Disk billing](https://learn.microsoft.com/azure/virtual-machines/disks-understand-billing) · [Azure bandwidth](https://azure.microsoft.com/en-us/pricing/details/bandwidth/).
+
+The existing measured workload fits the current Student credit envelope. Keep the spending limit On, review the actual dashboard balance daily, and route any material runway shortfall to the project owner before changing resources. The Groq Free pilot remains separately capped. [Operational audit](OPERATIONS.md#prompt-13i-production-operations-checkpoint).
 
 ## Zero-cost deployment qualification
 
