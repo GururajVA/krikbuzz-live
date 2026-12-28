@@ -149,3 +149,16 @@ The investigation started at local commit `d97d094` and used a fresh loopback-on
 The Pub/Sub relay and Free quota runtime stayed unchanged. The results qualify local recovery and the test harness. Hosted Groq activation, the public 50-client run and recovery from loss of the Azure Redis disk remain separate release checks.
 
 Strict TypeScript, lint, formatting, and all 31 unit tests passed. The disposable test services were stopped after verification.
+
+## Prompt 13H-B local production preflight
+
+On December 28, 2026, application revision `8a76687` was built and run on Docker Desktop using both production Compose files, fresh volumes, synthetic configuration and loopback-only ports. The Caddy root was trusted by the local verifier process for both HTTPS and WSS. The merged profile exposed one gateway and applied the same 18-attempt limit to the guarded services.
+
+| Check | Observed result |
+| --- | --- |
+| Source, build and publication preflight | Formatting, lint, strict types and 31 unit tests passed. The workspace build and production API, web and database-tool images built. Redacted Gitleaks scans found zero findings in 26 reachable commits and the two commits ahead of GitHub `main` at the time. |
+| Autonomous scoring and engagement | The `demo` high-water sequence advanced from 7 to 9 during seven seconds without any verifier requests. The release smoke passed before and after API replacement. It covered exact public health, readiness, WSS replay, signup, login, fan access checks, prediction, leaderboard and deterministic grounded Ask. Chat returned the expected `503 CHAT_MODERATION_UNAVAILABLE` on both runs. The admin-success check was skipped because no admin credentials were supplied. |
+| Backup and selective replacement | The production backup helper wrote a 75,725-byte PostgreSQL dump. The archive listing and SHA-256 checksum passed. After replacing only the API and worker, deliveries 1 through 13 matched the prior database contents, and the sequence reached 18. PostgreSQL, Redis, the simulator, relay, web and Caddy retained their container identities. |
+| AI degradation | The database held 18 results marked `fallback`, zero `generated` results and zero metered provider requests. The local services were stopped after verification. |
+
+Real Groq activation through the release candidate, exact-SHA GitHub Actions, the original VM's backup and rollout, deployment downtime and hosted connectivity checks remain gated on competition approval. Account quota and student credit balance require current account verification.

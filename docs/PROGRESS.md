@@ -206,9 +206,14 @@ The run observed all 6,000 of 6,000 expected client-ball pairs for demo sequence
 - Four original benchmark reruns and three focused 14-test reruns passed. The 47-case integration suite passed. At normal cadence all 30 outbox rows and 1,500 WebSocket pairs passed the strict checks. The local maximum was 98.4 ms. [Reliability evidence](TEST_REPORT.md#prompt-13h-a-pre-release-reliability-investigation).
 - Verified outage handling, workload isolation, terminal Free fallback through a worker restart and quota persistence across a real local Redis AOF restart and a new Node process. Prepared a post-approval rollout with an initial 18-attempt shared cap and bounded hosted verification. [Deployment checks](OPERATIONS.md#prompt-13h-a-free-ai-rollout-after-approval).
 
+## Prompt 13H-B — Local production preflight
+
+- Rehearsed application revision `8a76687` on December 28, 2026 with a separate loopback-only production Compose project. Both release smoke runs passed across an API replacement. A PostgreSQL dump passed archive and checksum checks, the simulator advanced without visitors, and the original delivery prefix survived selective API and worker replacement. The worker recorded 18 factual fallback results and zero provider attempts. [Preflight results](TEST_REPORT.md#prompt-13h-b-local-production-preflight).
+- The read-only public check confirmed trusted HTTPS and HTTP 200 with the exact health payload. GitHub `main` was at `989dc8e` and the last verified deployed application revision was `72818c3`. The Azure for Students spending limit was On. The Cost Management query did not return metered usage for this subscription, so current credit consumption and remaining balance still need verification.
+
 ## Pending
 
-- Review the local 13H-A changes and confirm the competition permits updates before publication or rollout.
+- Await explicit confirmation that the competition permits post-submission publication and deployment. Run GitHub Actions on the exact published release SHA before rollout. Confirm the Groq Free organization's available quotas, approved private production key and Azure credit balance before activating the 18-attempt pilot.
 - Incorporate remaining contracts and rubric details as provided. Health, authentication, match operations, public WebSockets, predictions, standings, fan chat and cricket intelligence are implemented.
 - Confirm sustained provider capacity, run hosted AI smoke tests with the release configuration and repeat the 50-client WebSocket acceptance run through the public ingress.
 - Verify external push provider registration and delivery, notification click-through, installation and live speech recognition on supported physical devices. The local persistent Chromium push registration request timed out, and the native microphone denial check succeeded.
